@@ -170,7 +170,10 @@ async function ocr(canvas,both){
 // ---------- 수량 판독 ----------
 function pnBox(words,pn){const P=canon(pn);let best=null,bd=3;
   for(let i=0;i<words.length;i++)for(let k=1;k<=2&&i+k<=words.length;k++){
-    const ws=words.slice(i,i+k),d=lev(canon(ws.map(w=>w.t).join("")),P);
+    const ws=words.slice(i,i+k);
+    if(k===2){const [p,q]=ws,hp=p.b.y1-p.b.y0,hq=q.b.y1-q.b.y0;   // 두 단어는 같은 줄일 때만 이어 붙임
+      if(Math.abs((p.b.y0+p.b.y1)/2-(q.b.y0+q.b.y1)/2)>Math.min(hp,hq)*.6||q.b.x0<p.b.x0)continue}
+    const d=lev(canon(ws.map(w=>w.t).join("")),P);
     if(d<bd){bd=d;best={x0:Math.min(...ws.map(w=>w.b.x0)),y0:Math.min(...ws.map(w=>w.b.y0)),x1:Math.max(...ws.map(w=>w.b.x1)),y1:Math.max(...ws.map(w=>w.b.y1))}}}
   return best}
 function qtyGlovis(res,box){
@@ -180,8 +183,17 @@ function qtyGlovis(res,box){
   const m=res.text.toUpperCase().replace(/O/g,"0").match(/(\d{5,6})U[0-9A-Z]/);  // 하단 Serial 줄 000240U…
   if(m){const q=parseInt(m[1],10);if(q>0)return q}
   return null}
-async function qtyPhs(canvas,box){   // 부품번호 2줄 아래 '납품수량' 칸
-  if(!box)return null;const h=box.y1-box.y0,w=box.x1-box.x0;
+function qtyFromWords(words,box){    // 이미 읽은 글자 중 부품번호 아래의 "숫자 EA"
+  const h=box.y1-box.y0,c=[];
+  for(let i=0;i<words.length;i++){const w=words[i],t=w.t.toUpperCase().replace(/O/g,"0");
+    if(w.b.y0<box.y1||w.b.y0>box.y1+h*6)continue;
+    let m=t.match(/^(\d{1,5})[EF][A4]$/);
+    if(!m&&/^\d{1,5}$/.test(t)){const n=words[i+1];if(n&&/^[EF][A4]$/i.test(n.t)&&Math.abs(n.b.y0-w.b.y0)<h)m=[0,t]}
+    if(m)c.push({q:parseInt(m[1],10),y:w.b.y0})}
+  c.sort((a,b)=>a.y-b.y);return c.length?c[0].q:null}
+async function qtyPhs(canvas,box,words){   // 부품번호 2줄 아래 '납품수량' 칸
+  if(!box)return null;const fw=qtyFromWords(words||[],box);if(fw!=null)return fw;
+  const h=box.y1-box.y0,w=box.x1-box.x0;
   const x0=Math.max(0,box.x0-w*.35),x1=Math.min(canvas.width,box.x1),y0=Math.min(canvas.height-1,box.y1+h*1.2),y1=Math.min(canvas.height,box.y1+h*4.2);
   if(y1-y0<10||x1-x0<10)return null;
   const s=Math.max(1,160/(y1-y0)),c=document.createElement("canvas");c.width=(x1-x0)*s|0;c.height=(y1-y0)*s|0;
@@ -190,7 +202,7 @@ async function qtyPhs(canvas,box){   // 부품번호 2줄 아래 '납품수량' 
   let t="";try{t=(await wk.recognize(c)).data.text}finally{await wk.setParameters({tessedit_char_whitelist:""})}
   t=t.toUpperCase();const m=t.match(/(\d{1,5})\s*[EF][A4]/)||t.match(/(?:^|\s)(\d{1,5})(?:\s|$)/);
   return m?parseInt(m[1],10):null}
-async function readQty(st,res,canvas,pn){const box=pnBox(res.words,pn);return st===1?qtyGlovis(res,box):await qtyPhs(canvas,box)}
+async function readQty(st,res,canvas,pn){const box=pnBox(res.words,pn);return st===1?qtyGlovis(res,box):await qtyPhs(canvas,box,res.words)}
 
 // ---------- 카메라 ----------
 const vid=$("vid");
