@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>식별표 품번 대조 검사 (실시간)</title>
 <script src="lib/tesseract.min.js"></script>
+<script src="lib/zbar.js"></script>
 <script src="lib/jsQR.js"></script>
 <style>
 :root{--bg:#0f1720;--card:#1a2430;--ink:#eef2f6;--sub:#9fb0c2;--line:#2c3a49;--blue:#2f7be0;--ok:#12893f;--ng:#d0202e;--warn:#e0a000}
@@ -271,15 +272,18 @@ function grab(){ // 화면의 흰 박스 영역만 잘라냄
   const ms=modeSet();frameMode=psmToggle++%ms.length;const m=ms[frameMode],o=scaled(c,m.sc);
   return m.en?enhance(o):gray(o)}   // 일반 흑백 2번, 대비 강조 1번 번갈아
 // ---------- 글로비스 QR 판독 (품번·수량이 QR 안에 들어 있음: …231242M710     000336…) ----------
+let qrBy="";
 let bd=null;try{if("BarcodeDetector" in window)bd=new BarcodeDetector({formats:["qr_code"]})}catch(e){bd=null}
 async function readQRs(src){
-  if(bd){try{const r=await bd.detect(src);if(r.length)return r.map(x=>x.rawValue)}catch(e){}}   // 갤럭시 크롬 내장 (빠름)
-  if(typeof jsQR!=="function")return[];
+  if(bd){try{const r=await bd.detect(src);if(r.length){qrBy="내장";return r.map(x=>x.rawValue)}}catch(e){}}   // 갤럭시 크롬 내장 (빠름)
   const w=src.videoWidth||src.width,h=src.videoHeight||src.height;if(!w)return[];
   const sc=Math.min(1,1600/Math.max(w,h)),c=document.createElement("canvas");c.width=w*sc|0;c.height=h*sc|0;
   const x=c.getContext("2d",{willReadFrequently:true});x.drawImage(src,0,0,c.width,c.height);
-  const q=jsQR(x.getImageData(0,0,c.width,c.height).data,c.width,c.height,{inversionAttempts:"dontInvert"});
-  return q?[q.data]:[];
+  const img=x.getImageData(0,0,c.width,c.height);
+  if(window.zbarWasm){try{const r=await zbarWasm.scanImageData(img);   // zbar: QR 2개가 붙어 있어도 잘 읽음
+    const out=r.filter(y=>y.typeName==="ZBAR_QRCODE").map(y=>y.decode());if(out.length){qrBy="zbar";return out}}catch(e){}}
+  if(typeof jsQR==="function"){const q=jsQR(img.data,c.width,c.height,{inversionAttempts:"dontInvert"});if(q){qrBy="jsQR";return[q.data]}}
+  return[];
 }
 function parseGQR(list){
   for(const s0 of list){const s=String(s0).toUpperCase();
