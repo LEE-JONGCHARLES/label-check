@@ -60,7 +60,7 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
 <div id="noteBox"><div class="nl">비고 (사유·조치 입력, 선택)</div><div id="chips"></div><input id="note" placeholder="직접 입력"></div>
 <button id="ovBtn"></button></div>
 
-<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1215-QR</span></h1><small id="status">대기</small></header>
+<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1215-QR2</span></h1><small id="status">대기</small></header>
 
 <div id="cam">
   <video id="vid" playsinline muted autoplay></video>
@@ -186,12 +186,15 @@ async function ocr(canvas,both){
 }
 // ---------- 수량 판독 ----------
 function pnBox(words,pn){const P=canon(pn);let best=null,bd=3;
+  const bb=ws=>({x0:Math.min(...ws.map(w=>w.b.x0)),y0:Math.min(...ws.map(w=>w.b.y0)),x1:Math.max(...ws.map(w=>w.b.x1)),y1:Math.max(...ws.map(w=>w.b.y1))});
   for(let i=0;i<words.length;i++)for(let k=1;k<=2&&i+k<=words.length;k++){
     const ws=words.slice(i,i+k);
     if(k===2){const [p,q]=ws,hp=p.b.y1-p.b.y0,hq=q.b.y1-q.b.y0;   // 두 단어는 같은 줄일 때만 이어 붙임
       if(Math.abs((p.b.y0+p.b.y1)/2-(q.b.y0+q.b.y1)/2)>Math.min(hp,hq)*.6||q.b.x0<p.b.x0)continue}
     const d=lev(canon(ws.map(w=>w.t).join("")),P);
-    if(d<bd){bd=d;best={x0:Math.min(...ws.map(w=>w.b.x0)),y0:Math.min(...ws.map(w=>w.b.y0)),x1:Math.max(...ws.map(w=>w.b.x1)),y1:Math.max(...ws.map(w=>w.b.y1))}}}
+    if(d<bd){bd=d;best=bb(ws)}}
+  if(!best){bd=2;   // 앞에 다른 글자가 붙어 한 단어로 읽힌 경우 (예: 부품번호23124-2S020)
+    for(const w of words){if(canon(w.t).length<P.length)continue;const d=bestSub(w.t,pn);if(d<bd){bd=d;best=bb([w])}}}
   return best}
 function qtyGlovis(res,box){
   if(box){const h=box.y1-box.y0,cy=(box.y0+box.y1)/2;   // Part NO 오른쪽 같은 줄의 Quantity 숫자
@@ -200,16 +203,17 @@ function qtyGlovis(res,box){
   const m=res.text.toUpperCase().replace(/O/g,"0").match(/(\d{5,6})U[0-9A-Z]/);  // 하단 Serial 줄 000240U…
   if(m){const q=parseInt(m[1],10);if(q>0)return q}
   return null}
-function qtyFromWords(words,box){    // 이미 읽은 글자 중 부품번호 아래의 "숫자 EA"
-  const h=box.y1-box.y0,c=[];
+function qtyFromWords(words,box){    // 이미 읽은 글자 중 부품번호 아래의 "숫자 EA" (box 없으면 전체에서)
+  const h=box?box.y1-box.y0:40,c=[];
   for(let i=0;i<words.length;i++){const w=words[i],t=w.t.toUpperCase().replace(/O/g,"0");
-    if(w.b.y0<box.y1||w.b.y0>box.y1+h*6)continue;
+    if(box&&(w.b.y0<box.y1||w.b.y0>box.y1+h*6))continue;
     let m=t.match(/^(\d{1,5})[EF][A4]$/);
     if(!m&&/^\d{1,5}$/.test(t)){const n=words[i+1];if(n&&/^[EF][A4]$/i.test(n.t)&&Math.abs(n.b.y0-w.b.y0)<h)m=[0,t]}
     if(m)c.push({q:parseInt(m[1],10),y:w.b.y0})}
   c.sort((a,b)=>a.y-b.y);return c.length?c[0].q:null}
 async function qtyPhs(canvas,box,words){   // 부품번호 2줄 아래 '납품수량' 칸
-  if(!box)return null;const fw=qtyFromWords(words||[],box);if(fw!=null)return fw;
+  if(!box)return qtyFromWords(words||[],null);   // 위치를 못 찾으면 '숫자 EA' 전체 검색
+  const fw=qtyFromWords(words||[],box);if(fw!=null)return fw;
   const h=box.y1-box.y0,w=box.x1-box.x0;
   const x0=Math.max(0,box.x0-w*.35),x1=Math.min(canvas.width,box.x1),y0=Math.min(canvas.height-1,box.y1+h*1.2),y1=Math.min(canvas.height,box.y1+h*4.2);
   if(y1-y0<10||x1-x0<10)return null;
