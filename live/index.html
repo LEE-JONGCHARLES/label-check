@@ -354,13 +354,13 @@ function judge(){
   $("ovMsg").textContent=ok?"품번·수량 일치 · 출하 가능":why+" · "+(!pnOk||(qKnown&&!qOk)?"출하 금지":"수량 재확인");
   $("ovPns").innerHTML="";[["글로비스",a],["평화산업",b]].forEach(([k,v])=>{const d=document.createElement("div");d.textContent=k+"  "+v.pn+"  /  "+(v.q??"?")+" EA";$("ovPns").appendChild(d)});
   if(pnOk){const d=document.createElement("div");d.style.fontSize="15px";d.textContent=(nation||"-")+" · 기준 적입수량 "+(stdShow||"-");$("ovPns").appendChild(d)}
-  $("ovBtn").textContent=ok?"다음 박스 검사":"확인 (검사대기 처리)";
+  $("ovBtn").textContent=ok?"다음 카툰 검사":"확인 (검사대기 처리)";
   beep(ok);if(!ok&&navigator.vibrate)navigator.vibrate([400,150,400,150,400]);
   const rec={t:nowStr(),n:nation,g:a.pn,p:b.pn,gq:a.q??"",pq:b.q??"",std:stdShow,r:ok?"OK":"NG",why};if(store.get("lc_test",false))rec.test=true;
   logs.unshift(rec);store.set("lc_log",logs.slice(0,2000));renderLog();
   queue.push({...rec,who:store.get("lc_who",""),hold:true});store.set("lc_q",queue);   // 비고 입력 후 전송
   $("note").value="";$("chips").innerHTML="";
-  (ok?[]:["라벨 교체 후 재검사","실물 품번 재확인","수량 재확인","잔량 박스 (확인 OK)","오인식 (육안 확인 OK)"]).forEach(t=>{
+  (ok?[]:["라벨 교체 후 재검사","실물 품번 재확인","수량 재확인","잔량 카툰 (확인 OK)","오인식 (육안 확인 OK)"]).forEach(t=>{
     const c=document.createElement("button");c.className="chip";c.textContent=t;
     c.onclick=()=>{c.classList.toggle("on");$("note").value=[...$("chips").querySelectorAll(".on")].map(x=>x.textContent).join(", ")};
     $("chips").appendChild(c)});
