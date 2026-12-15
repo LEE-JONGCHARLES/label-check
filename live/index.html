@@ -107,7 +107,7 @@ const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v)
 let master=store.get("lc_master",DEF_MASTER);
 let logs=store.get("lc_log",[]);
 const $=id=>document.getElementById(id);
-const SHEET_URL_DEFAULT="";          // 구글 Apps Script 웹 앱 주소
+const SHEET_URL_DEFAULT="https://script.google.com/macros/s/AKfycbwyyRApGdVUNeqIFP3uCwk-ZKYiG4a3zWhnMoPYRSK23iUYU1iCVTSkiZdujWo9TJAkOw/exec";          // 구글 Apps Script 웹 앱 주소
 const SHEET_KEY="pndt-label-check";
 let queue=store.get("lc_q",[]);
 let step=1, got={1:null,2:null}, last=null, streak=0, running=false, paused=false, busy=false;
