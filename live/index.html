@@ -232,6 +232,7 @@ async function handleFrame(res,canvas){
   const id=identify(res.text,step);
   if(!id.ok){$("status").textContent="품번 찾는 중";clearReads();return}
   $("guide").classList.add("hit");
+  if(step===2&&/글로비스 식별표입니다/.test($("hint").textContent))$("hint").textContent="평화산업 식별표의 부품번호와 납품수량을 흰 박스 안에 비춰 주세요";
   if(id.pn===last)streak++;else{last=id.pn;streak=1;qReads={}}
   const q=await readQty(step,res,canvas,id.pn);
   if(q!=null)qReads[q]=(qReads[q]||0)+1;
