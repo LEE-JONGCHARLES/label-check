@@ -80,6 +80,12 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
 
 <div class="wrap">
   <div class="row2">
+    <button class="ghost" id="camBtn" style="display:none">📷 카메라 전환</button>
+    <button class="ghost" id="zoomBtn" style="display:none">🔍 1x</button>
+    <button class="ghost" id="torchBtn" style="display:none">🔦 플래시</button>
+  </div>
+  <div class="meta" id="camInfo" style="margin:-2px 0 8px;text-align:center"></div>
+  <div class="row2">
     <button class="ghost" id="reset">처음부터 다시</button>
     <label class="ghost btn" for="fp">📷 사진으로 판독</label>
     <input type="file" id="fp" accept="image/*" capture="environment">
@@ -152,6 +158,9 @@ function getWorker(){
   })();
   return workerP;
 }
+function gray(c){const x=c.getContext("2d"),d=x.getImageData(0,0,c.width,c.height),a=d.data;
+  for(let i=0;i<a.length;i+=4){const v=(a[i]*.3+a[i+1]*.59+a[i+2]*.11)|0;a[i]=a[i+1]=a[i+2]=v}x.putImageData(d,0,0);return c}
+function copyC(c){const n=document.createElement("canvas");n.width=c.width;n.height=c.height;n.getContext("2d").drawImage(c,0,0);return n}
 function enhance(c){const x=c.getContext("2d"),d=x.getImageData(0,0,c.width,c.height),a=d.data;let lo=255,hi=0;
   const h=new Uint32Array(256),g=new Uint8Array(a.length/4);
   for(let i=0,j=0;i<a.length;i+=4,j++){g[j]=(a[i]*.3+a[i+1]*.59+a[i+2]*.11)|0;h[g[j]]++}
@@ -159,11 +168,15 @@ function enhance(c){const x=c.getContext("2d"),d=x.getImageData(0,0,c.width,c.he
   for(let v=255;v>=0;v--){acc+=h[v];if(acc>g.length*.02){hi=v;break}}
   const k=255/Math.max(1,hi-lo);for(let i=0,j=0;i<a.length;i+=4,j++){const v=Math.max(0,Math.min(255,(g[j]-lo)*k));a[i]=a[i+1]=a[i+2]=v}
   x.putImageData(d,0,0);return c}
-let psmToggle=0;
+let psmToggle=0,frameMode=0;
+// 실시간 판독은 매 장면마다 방식을 바꿔가며 시도 (글자가 너무 크거나 흐릴 때 대비)
+const MODES=[{sc:1,en:0,psm:"11"},{sc:.5,en:0,psm:"11"},{sc:1,en:0,psm:"6"},{sc:.5,en:1,psm:"11"}];
+function scaled(c,sc){if(sc===1)return c;const n=document.createElement("canvas");n.width=c.width*sc|0;n.height=c.height*sc|0;
+  const x=n.getContext("2d");x.imageSmoothingQuality="high";x.drawImage(c,0,0,n.width,n.height);return n}
 function wordsOf(d){const out=[];(d.blocks||[]).forEach(b=>(b.paragraphs||[]).forEach(p=>(p.lines||[]).forEach(l=>(l.words||[]).forEach(w=>out.push({t:w.text,b:w.bbox})))));return out}
 async function ocr(canvas,both){
   const w=await getWorker();let text="",words=[];
-  const modes=both?["11","6"]:[(psmToggle++%2)?"6":"11"];
+  const modes=both?["11","6"]:[MODES[frameMode].psm];
   for(const m of modes){await w.setParameters({tessedit_pageseg_mode:m});const r=await w.recognize(canvas);text+=r.data.text+"\n";words=words.concat(wordsOf(r.data))}
   return {text,words};
 }
@@ -206,25 +219,54 @@ async function readQty(st,res,canvas,pn){const box=pnBox(res.words,pn);return st
 
 // ---------- 카메라 ----------
 const vid=$("vid");
+// 갤럭시처럼 후면 카메라가 여러 개(광각·초광각·망원)인 폰은 초점이 안 맞는 렌즈가 잡힐 수 있어 직접 고름
+let stream=null,backs=[],camIdx=0,track=null;
+async function openCam(id){
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  const v=id?{deviceId:{exact:id},width:{ideal:1920},height:{ideal:1080}}:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}};
+  stream=await navigator.mediaDevices.getUserMedia({video:v,audio:false});
+  vid.srcObject=stream;await vid.play();track=stream.getVideoTracks()[0];
+  const cap=track.getCapabilities?track.getCapabilities():{};
+  try{if(cap.focusMode&&cap.focusMode.includes("continuous"))await track.applyConstraints({advanced:[{focusMode:"continuous"}]})}catch(e){}
+  $("zoomBtn").style.display=cap.zoom&&cap.zoom.max>1?"":"none";
+  $("torchBtn").style.display=cap.torch?"":"none";
+  zoomLv=0;$("zoomBtn").textContent="🔍 1x";torchOn=false;$("torchBtn").textContent="🔦 플래시";
+  const st=track.getSettings?track.getSettings():{};
+  $("camInfo").textContent=(backs.length>1?"카메라 "+(camIdx+1)+"/"+backs.length+" · ":"")+(st.width?st.width+"×"+st.height:"");
+}
 async function startCam(){
   $("startMsg").textContent="카메라 권한을 허용해 주세요…";
   try{
-    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}},audio:false});
-    vid.srcObject=s;await vid.play();
-    try{const tr=s.getVideoTracks()[0],cap=tr.getCapabilities?tr.getCapabilities():{};
-      if(cap.focusMode&&cap.focusMode.includes("continuous"))await tr.applyConstraints({advanced:[{focusMode:"continuous"}]})}catch(e){}
+    await openCam(null);   // 권한 받기 + 기본 후면 카메라
+    try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="videoinput");
+      backs=ds.filter(d=>/back|rear|environment|후면/i.test(d.label));if(!backs.length)backs=ds;
+      const saved=store.get("lc_cam","");
+      let k=backs.findIndex(d=>d.deviceId===saved);
+      if(k<0)k=backs.findIndex(d=>/camera2 0\b/.test(d.label));   // 안드로이드 기본 메인 렌즈
+      if(k>=0){camIdx=k;if(backs[k].deviceId!==track.getSettings().deviceId)await openCam(backs[k].deviceId)}
+      else{const cur=track.getSettings().deviceId;camIdx=Math.max(0,backs.findIndex(d=>d.deviceId===cur))}
+      $("camBtn").style.display=backs.length>1?"":"none";await openCam(backs[camIdx]?backs[camIdx].deviceId:null);
+    }catch(e){}
     $("startMsg").textContent="인식 엔진 준비 중… (처음 1회 10~20초)";
     await getWorker();
     $("start").style.display="none";running=true;loop();
   }catch(e){$("startMsg").textContent="카메라를 켤 수 없습니다: "+(e.message||e)+" · 아래 '사진으로 판독'을 사용하세요."}
 }
+let zoomLv=0,torchOn=false;
+$("camBtn").onclick=async()=>{if(!backs.length)return;camIdx=(camIdx+1)%backs.length;store.set("lc_cam",backs[camIdx].deviceId);
+  try{await openCam(backs[camIdx].deviceId)}catch(e){$("camInfo").textContent="이 카메라는 사용할 수 없음"}};
+$("zoomBtn").onclick=async()=>{const cap=track.getCapabilities(),lv=[1,1.5,2];zoomLv=(zoomLv+1)%lv.length;
+  const z=Math.min(cap.zoom.max,Math.max(cap.zoom.min,lv[zoomLv]));try{await track.applyConstraints({advanced:[{zoom:z}]});$("zoomBtn").textContent="🔍 "+lv[zoomLv]+"x"}catch(e){}};
+$("torchBtn").onclick=async()=>{torchOn=!torchOn;try{await track.applyConstraints({advanced:[{torch:torchOn}]});$("torchBtn").textContent=torchOn?"🔦 끄기":"🔦 플래시"}catch(e){}};
 function grab(){ // 화면의 흰 박스 영역만 잘라냄
   const vw=vid.videoWidth,vh=vid.videoHeight;if(!vw)return null;
   const box=$("cam").getBoundingClientRect(),g=$("guide").getBoundingClientRect();
   const sc=Math.max(box.width/vw,box.height/vh),ox=(vw*sc-box.width)/2,oy=(vh*sc-box.height)/2;
   const sx=(g.left-box.left+ox)/sc,sy=(g.top-box.top+oy)/sc,sw=g.width/sc,sh=g.height/sc;
   const r=Math.min(1,1400/sw),c=document.createElement("canvas");c.width=Math.round(sw*r);c.height=Math.round(sh*r);
-  c.getContext("2d").drawImage(vid,sx,sy,sw,sh,0,0,c.width,c.height);return enhance(c)}
+  c.getContext("2d").drawImage(vid,sx,sy,sw,sh,0,0,c.width,c.height);
+  frameMode=psmToggle++%MODES.length;const m=MODES[frameMode],o=scaled(c,m.sc);
+  return m.en?enhance(o):gray(o)}   // 일반 흑백 2번, 대비 강조 1번 번갈아
 async function loop(){
   while(running){
     if(paused||busy){await sleep(200);continue}
@@ -236,13 +278,14 @@ async function loop(){
 }
 const nowStr=()=>{const d=new Date(),z=n=>String(n).padStart(2,"0");return d.getFullYear()+"-"+z(d.getMonth()+1)+"-"+z(d.getDate())+" "+z(d.getHours())+":"+z(d.getMinutes())+":"+z(d.getSeconds())};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-let qReads={};
-function clearReads(){last=null;streak=0;qReads={};$("guide").classList.remove("hit")}
+let qReads={},misses=0;
+function clearReads(){last=null;streak=0;qReads={};misses=0;$("guide").classList.remove("hit")}
 async function handleFrame(res,canvas){
   if(paused)return;
   if(step===2&&isGlovis(res.text)){$("hint").textContent="글로비스 식별표입니다 → 평화산업 식별표를 비춰 주세요";clearReads();return}
   const id=identify(res.text,step);
-  if(!id.ok){$("status").textContent="품번 찾는 중";clearReads();return}
+  if(!id.ok){misses++;$("status").textContent="품번 찾는 중";if(misses>=3)clearReads();return}   // 한두 번 놓친 건 봐줌
+  misses=0;
   $("guide").classList.add("hit");
   if(step===2&&/글로비스 식별표입니다/.test($("hint").textContent))$("hint").textContent="평화산업 식별표의 부품번호와 납품수량을 흰 박스 안에 비춰 주세요";
   if(id.pn===last)streak++;else{last=id.pn;streak=1;qReads={}}
@@ -312,8 +355,13 @@ function beep(ok,len){try{const A=new (window.AudioContext||window.webkitAudioCo
 // ---------- 사진 판독 (카메라가 안 될 때) ----------
 $("fp").onchange=async e=>{const f=e.target.files[0];if(!f)return;paused=true;$("status").textContent="사진 판독 중…";
   try{const u=URL.createObjectURL(f),im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=u});
-    const r=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=im.width*r|0;c.height=im.height*r|0;
-    c.getContext("2d").drawImage(im,0,0,c.width,c.height);enhance(c);const res=await ocr(c,true);
+    const r=Math.min(1,1600/Math.max(im.width,im.height));let c=document.createElement("canvas");c.width=im.width*r|0;c.height=im.height*r|0;
+    c.getContext("2d").drawImage(im,0,0,c.width,c.height);
+    let res=null,src=null;   // 흑백 → 절반 크기 → 대비 강조 순서로 시도
+    for(const v of [()=>gray(copyC(c)),()=>gray(scaled(c,.5)),()=>enhance(copyC(c))]){
+      const cc=v(),r=await ocr(cc,true);if(!res){res=r;src=cc}
+      if(identify(r.text,step).ok){res=r;src=cc;break}}
+    c=src;
     if(step===2&&isGlovis(res.text)){$("status").textContent="글로비스 식별표 사진입니다";}
     else{const id=identify(res.text,step);if(id.ok)confirmPn(id.pn,await readQty(step,res,c,id.pn));else $("status").textContent="판독 불가 — 다시 촬영"}
   }catch(err){$("status").textContent="오류"}
