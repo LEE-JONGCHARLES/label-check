@@ -43,12 +43,20 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
 #ov .mark{font-size:min(42vw,220px);font-weight:900;line-height:1}
 #ov .msg{font-size:26px;font-weight:800;margin-top:8px}
 #ov .pns{font-size:18px;margin-top:18px;line-height:1.6;background:rgba(0,0,0,.18);border-radius:10px;padding:10px 16px}
-#ov button{max-width:420px;background:#fff;font-size:20px;margin-top:28px;padding:16px}
+#ov button{max-width:420px;background:#fff;font-size:20px;margin-top:22px;padding:16px}
+#noteBox{width:100%;max-width:420px;margin-top:18px;text-align:left}
+#noteBox .nl{font-size:14px;font-weight:700;margin-bottom:6px}
+#chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+#ov.ng button.chip,#ov.ok button.chip{width:auto;margin:0;padding:8px 12px;font-size:14px;font-weight:600;background:rgba(255,255,255,.2);color:#fff;border:1px solid rgba(255,255,255,.6);border-radius:18px}
+#ov.ng button.chip.on{background:#fff;color:var(--ng)}
+#note{width:100%;font-size:16px;padding:12px;border-radius:10px;border:0}
 #ov.ok button{color:var(--ok)}#ov.ng button{color:var(--ng)}
 </style>
 </head>
 <body>
-<div id="ov" role="alertdialog"><div class="mark" id="ovMark"></div><div class="msg" id="ovMsg"></div><div class="pns" id="ovPns"></div><button id="ovBtn"></button></div>
+<div id="ov" role="alertdialog"><div class="mark" id="ovMark"></div><div class="msg" id="ovMsg"></div><div class="pns" id="ovPns"></div>
+<div id="noteBox"><div class="nl">비고 (사유·조치 입력, 선택)</div><div id="chips"></div><input id="note" placeholder="직접 입력"></div>
+<button id="ovBtn"></button></div>
 
 <header><h1>식별표 품번 대조 검사</h1><small id="status">대기</small></header>
 
@@ -248,7 +256,12 @@ function judge(){
   beep(ok);if(!ok&&navigator.vibrate)navigator.vibrate([400,150,400,150,400]);
   const rec={t:nowStr(),g:a.pn,p:b.pn,gq:a.q??"",pq:b.q??"",r:ok?"OK":"NG",why};
   logs.unshift(rec);store.set("lc_log",logs.slice(0,2000));renderLog();
-  queue.push({...rec,who:store.get("lc_who","")});store.set("lc_q",queue);flush();
+  queue.push({...rec,who:store.get("lc_who",""),hold:true});store.set("lc_q",queue);   // 비고 입력 후 전송
+  $("note").value="";$("chips").innerHTML="";
+  (ok?[]:["라벨 교체 후 재검사","실물 품번 재확인","수량 재확인","오인식 (육안 확인 OK)"]).forEach(t=>{
+    const c=document.createElement("button");c.className="chip";c.textContent=t;
+    c.onclick=()=>{c.classList.toggle("on");$("note").value=[...$("chips").querySelectorAll(".on")].map(x=>x.textContent).join(", ")};
+    $("chips").appendChild(c)});
 }
 // ---------- 구글 시트 전송 ----------
 const sheetUrl=()=>store.get("lc_surl","")||SHEET_URL_DEFAULT;
@@ -257,9 +270,9 @@ async function flush(){
   if(flushing)return;const url=sheetUrl();
   if(!url){syncInfo();return}
   flushing=true;
-  while(queue.length){
-    try{await fetch(url,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({...queue[0],k:SHEET_KEY})});
-      queue.shift();store.set("lc_q",queue);}
+  for(;;){const i=queue.findIndex(x=>!x.hold);if(i<0)break;
+    try{const {hold,...body}=queue[i];await fetch(url,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({...body,k:SHEET_KEY})});
+      queue.splice(i,1);store.set("lc_q",queue);}
     catch(e){break}
   }
   flushing=false;syncInfo();
@@ -288,10 +301,14 @@ function renderLog(){$("cnt").textContent=logs.length;$("log").innerHTML="";
   logs.slice(0,200).forEach(l=>{const tr=document.createElement("tr");[l.t,l.g+(l.gq!==undefined?" ("+(l.gq===""?"?":l.gq)+")":""),l.p+(l.pq!==undefined?" ("+(l.pq===""?"?":l.pq)+")":""),l.r].forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className=v;tr.appendChild(td)});$("log").appendChild(tr)})}
 $("go").onclick=startCam;
 $("reset").onclick=reset;
-$("ovBtn").onclick=()=>{const ok=$("ov").className==="ok";$("ov").className="";if(ok)reset();else paused=false};
+$("ovBtn").onclick=()=>{const ok=$("ov").className==="ok";const note=$("note").value.trim();
+  queue.forEach(x=>{if(x.hold){x.note=note;delete x.hold}});store.set("lc_q",queue);
+  if(logs[0]){logs[0].note=note;store.set("lc_log",logs);renderLog()}
+  flush();$("ov").className="";if(ok)reset();else paused=false};
+queue.forEach(x=>delete x.hold);store.set("lc_q",queue);   // 앱을 닫았다 열면 보류분도 전송
 $("master").value=master.join("\n");
 $("save").onclick=()=>{master=$("master").value.split(/\n/).map(s=>s.trim().toUpperCase()).filter(Boolean);store.set("lc_master",master);$("saveMsg").textContent="품번 "+master.length+"건 저장됨"};
-$("csv").onclick=()=>{const rows=[["일시","글로비스 품번","글로비스 수량","평화산업 품번","평화산업 수량","판정","NG 사유"],...logs.map(l=>[l.t,l.g,l.gq??"",l.p,l.pq??"",l.r,l.why??""])];
+$("csv").onclick=()=>{const rows=[["일시","글로비스 품번","글로비스 수량","평화산업 품번","평화산업 수량","판정","비고"],...logs.map(l=>[l.t,l.g,l.gq??"",l.p,l.pq??"",l.r,[l.why,l.note].filter(Boolean).join(" / ")])];
   const b=new Blob(["﻿"+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\n")],{type:"text/csv"});
   const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="라벨대조_검사이력.csv";a.click()};
 let armed=false;$("clr").onclick=()=>{if(!armed){armed=true;$("clr").textContent="한 번 더 누르면 삭제";setTimeout(()=>{armed=false;$("clr").textContent="이력 삭제"},3000);return}
