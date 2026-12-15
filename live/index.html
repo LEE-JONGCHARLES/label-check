@@ -37,7 +37,8 @@ td.OK{color:#3ddc84;font-weight:700}td.NG{color:#ff5a66;font-weight:700}
 textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:8px;font-family:monospace}
 .meta{font-size:12px;color:var(--sub);margin-top:6px}
 #ov{position:fixed;inset:0;z-index:50;display:none;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-align:center;padding:24px}
-#ov.ok{display:flex;background:var(--ok)}#ov.ng{display:flex;background:var(--ng);animation:blink .5s 8 alternate}
+#ov.ok{display:flex;background:var(--ok)}#ov.ng{display:flex;background:var(--ng);animation:ngblink .5s 8 alternate}
+@keyframes ngblink{from{background:#d0202e}to{background:#7d0c16}}
 @keyframes blink{from{opacity:1}to{opacity:.6}}
 #ov .mark{font-size:min(42vw,220px);font-weight:900;line-height:1}
 #ov .msg{font-size:26px;font-weight:800;margin-top:8px}
@@ -55,7 +56,7 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
   <video id="vid" playsinline muted autoplay></video>
   <div id="guide"></div>
   <div id="stepTag">① 글로비스 식별표</div>
-  <div id="hint">품번이 흰 박스 안에 들어오게 비춰 주세요</div>
+  <div id="hint">품번과 수량이 흰 박스 안에 들어오게 비춰 주세요</div>
   <div id="start">
     <div style="font-size:20px;font-weight:800">카메라를 켜서 자동 판독</div>
     <div class="meta">라벨을 비추기만 하면 품번을 읽고<br>두 식별표가 같으면 OK, 다르면 NG를 표시합니다</div>
@@ -78,7 +79,7 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
   <details>
     <summary>검사 이력 (<span id="cnt">0</span>건)</summary>
     <div style="overflow-x:auto"><table>
-      <thead><tr><th>일시</th><th>글로비스</th><th>평화산업</th><th>판정</th></tr></thead>
+      <thead><tr><th>일시</th><th>글로비스 (수량)</th><th>평화산업 (수량)</th><th>판정</th></tr></thead>
       <tbody id="log"></tbody></table></div>
     <div class="row2" style="margin-top:8px"><button class="ghost" id="csv">CSV 저장</button><button class="ghost" id="clr">이력 삭제</button></div>
   </details>
@@ -147,12 +148,37 @@ function enhance(c){const x=c.getContext("2d"),d=x.getImageData(0,0,c.width,c.he
   const k=255/Math.max(1,hi-lo);for(let i=0,j=0;i<a.length;i+=4,j++){const v=Math.max(0,Math.min(255,(g[j]-lo)*k));a[i]=a[i+1]=a[i+2]=v}
   x.putImageData(d,0,0);return c}
 let psmToggle=0;
+function wordsOf(d){const out=[];(d.blocks||[]).forEach(b=>(b.paragraphs||[]).forEach(p=>(p.lines||[]).forEach(l=>(l.words||[]).forEach(w=>out.push({t:w.text,b:w.bbox})))));return out}
 async function ocr(canvas,both){
-  const w=await getWorker();let all="";
+  const w=await getWorker();let text="",words=[];
   const modes=both?["11","6"]:[(psmToggle++%2)?"6":"11"];
-  for(const m of modes){await w.setParameters({tessedit_pageseg_mode:m});all+=(await w.recognize(canvas)).data.text+"\n"}
-  return all;
+  for(const m of modes){await w.setParameters({tessedit_pageseg_mode:m});const r=await w.recognize(canvas);text+=r.data.text+"\n";words=words.concat(wordsOf(r.data))}
+  return {text,words};
 }
+// ---------- 수량 판독 ----------
+function pnBox(words,pn){const P=canon(pn);let best=null,bd=3;
+  for(let i=0;i<words.length;i++)for(let k=1;k<=2&&i+k<=words.length;k++){
+    const ws=words.slice(i,i+k),d=lev(canon(ws.map(w=>w.t).join("")),P);
+    if(d<bd){bd=d;best={x0:Math.min(...ws.map(w=>w.b.x0)),y0:Math.min(...ws.map(w=>w.b.y0)),x1:Math.max(...ws.map(w=>w.b.x1)),y1:Math.max(...ws.map(w=>w.b.y1))}}}
+  return best}
+function qtyGlovis(res,box){
+  if(box){const h=box.y1-box.y0,cy=(box.y0+box.y1)/2;   // Part NO 오른쪽 같은 줄의 Quantity 숫자
+    const c=res.words.filter(w=>/^\d{1,5}$/.test(w.t)&&w.b.x0>box.x1&&Math.abs((w.b.y0+w.b.y1)/2-cy)<h*.8).sort((a,b)=>a.b.x0-b.b.x0);
+    if(c.length)return parseInt(c[0].t,10)}
+  const m=res.text.toUpperCase().replace(/O/g,"0").match(/(\d{5,6})U[0-9A-Z]/);  // 하단 Serial 줄 000240U…
+  if(m){const q=parseInt(m[1],10);if(q>0)return q}
+  return null}
+async function qtyPhs(canvas,box){   // 부품번호 2줄 아래 '납품수량' 칸
+  if(!box)return null;const h=box.y1-box.y0,w=box.x1-box.x0;
+  const x0=Math.max(0,box.x0-w*.35),x1=Math.min(canvas.width,box.x1),y0=Math.min(canvas.height-1,box.y1+h*1.2),y1=Math.min(canvas.height,box.y1+h*4.2);
+  if(y1-y0<10||x1-x0<10)return null;
+  const s=Math.max(1,160/(y1-y0)),c=document.createElement("canvas");c.width=(x1-x0)*s|0;c.height=(y1-y0)*s|0;
+  c.getContext("2d").drawImage(canvas,x0,y0,x1-x0,y1-y0,0,0,c.width,c.height);
+  const wk=await getWorker();await wk.setParameters({tessedit_pageseg_mode:"11",tessedit_char_whitelist:"0123456789EAF4 "});
+  let t="";try{t=(await wk.recognize(c)).data.text}finally{await wk.setParameters({tessedit_char_whitelist:""})}
+  t=t.toUpperCase();const m=t.match(/(\d{1,5})\s*[EF][A4]/)||t.match(/(?:^|\s)(\d{1,5})(?:\s|$)/);
+  return m?parseInt(m[1],10):null}
+async function readQty(st,res,canvas,pn){const box=pnBox(res.words,pn);return st===1?qtyGlovis(res,box):await qtyPhs(canvas,box)}
 
 // ---------- 카메라 ----------
 const vid=$("vid");
@@ -180,39 +206,49 @@ async function loop(){
     if(paused||busy){await sleep(200);continue}
     const c=grab();if(!c){await sleep(300);continue}
     busy=true;$("status").textContent="판독 중";
-    try{const t=await ocr(c,false);handleText(t)}catch(e){$("status").textContent="오류"}
+    try{const res=await ocr(c,false);await handleFrame(res,c)}catch(e){$("status").textContent="오류"}
     busy=false;await sleep(250);
   }
 }
 const nowStr=()=>{const d=new Date(),z=n=>String(n).padStart(2,"0");return d.getFullYear()+"-"+z(d.getMonth()+1)+"-"+z(d.getDate())+" "+z(d.getHours())+":"+z(d.getMinutes())+":"+z(d.getSeconds())};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-function handleText(t){
-  if(step===2&&isGlovis(t)){$("hint").textContent="글로비스 식별표입니다 → 평화산업 식별표를 비춰 주세요";last=null;streak=0;$("guide").classList.remove("hit");return}
-  const id=identify(t);
-  if(!id.ok){$("status").textContent="품번 찾는 중";$("guide").classList.remove("hit");last=null;streak=0;return}
+let qReads={};
+function clearReads(){last=null;streak=0;qReads={};$("guide").classList.remove("hit")}
+async function handleFrame(res,canvas){
+  if(paused)return;
+  if(step===2&&isGlovis(res.text)){$("hint").textContent="글로비스 식별표입니다 → 평화산업 식별표를 비춰 주세요";clearReads();return}
+  const id=identify(res.text);
+  if(!id.ok){$("status").textContent="품번 찾는 중";clearReads();return}
   $("guide").classList.add("hit");
-  if(id.pn===last)streak++;else{last=id.pn;streak=1}
-  $("status").textContent=id.pn+" ("+streak+"/2)";
-  if(streak>=2)confirmPn(id.pn);   // 같은 품번이 2번 연속 읽히면 확정
+  if(id.pn===last)streak++;else{last=id.pn;streak=1;qReads={}}
+  const q=await readQty(step,res,canvas,id.pn);
+  if(q!=null)qReads[q]=(qReads[q]||0)+1;
+  const sure=Object.keys(qReads).find(k=>qReads[k]>=2);
+  $("status").textContent=id.pn+" · 수량 "+(q??"찾는 중");
+  if(streak>=2&&sure!=null)confirmPn(id.pn,parseInt(sure,10));  // 품번 2회 + 같은 수량 2회
+  else if(streak>=8)confirmPn(id.pn,null);                          // 수량을 끝내 못 읽음
+  else if(streak>=3&&sure==null)$("hint").textContent="수량 칸까지 흰 박스 안에 들어오게 비춰 주세요";
 }
-function confirmPn(pn){
-  got[step]=pn;$("v"+step).textContent=pn;$("s"+step).classList.add("done");beep(true,.08);
+function confirmPn(pn,q){
+  got[step]={pn,q};$("v"+step).textContent=pn+"  ·  "+(q??"수량 ?");$("s"+step).classList.add("done");beep(true,.08);
   if(navigator.vibrate)navigator.vibrate(80);
-  last=null;streak=0;$("guide").classList.remove("hit");
-  if(step===1){step=2;paused=true;$("stepTag").textContent="② 평화산업 부품식별표";$("hint").textContent="평화산업 식별표의 부품번호를 흰 박스 안에 비춰 주세요";
+  clearReads();
+  if(step===1){step=2;paused=true;$("stepTag").textContent="② 평화산업 부품식별표";$("hint").textContent="평화산업 식별표의 부품번호와 납품수량을 흰 박스 안에 비춰 주세요";
     setTimeout(()=>paused=false,1200)}  // 라벨을 바꿀 시간
   else judge();
 }
 function judge(){
-  paused=true;const ok=got[1]===got[2];
+  paused=true;const a=got[1],b=got[2];
+  const pnOk=a.pn===b.pn,qKnown=a.q!=null&&b.q!=null,qOk=qKnown&&a.q===b.q,ok=pnOk&&qOk;
+  const why=ok?"":(!pnOk?"품번 불일치":(!qKnown?"수량 판독 불가":"수량 불일치"));
   const O=$("ov");O.className=ok?"ok":"ng";$("ovMark").textContent=ok?"OK":"NG";
-  $("ovMsg").textContent=ok?"품번 일치 · 출하 가능":"품번 불일치 · 출하 금지";
-  $("ovPns").innerHTML="";[["글로비스",got[1]],["평화산업",got[2]]].forEach(([k,v])=>{const d=document.createElement("div");d.textContent=k+"  "+v;$("ovPns").appendChild(d)});
+  $("ovMsg").textContent=ok?"품번·수량 일치 · 출하 가능":why+" · "+(!pnOk||qKnown?"출하 금지":"수량 재확인");
+  $("ovPns").innerHTML="";[["글로비스",a],["평화산업",b]].forEach(([k,v])=>{const d=document.createElement("div");d.textContent=k+"  "+v.pn+"  /  "+(v.q??"?")+" EA";$("ovPns").appendChild(d)});
   $("ovBtn").textContent=ok?"다음 박스 검사":"확인 (검사대기 처리)";
   beep(ok);if(!ok&&navigator.vibrate)navigator.vibrate([400,150,400,150,400]);
-  logs.unshift({t:nowStr(),g:got[1],p:got[2],r:ok?"OK":"NG"});
-  store.set("lc_log",logs.slice(0,2000));renderLog();
-  queue.push({t:logs[0].t,g:got[1],p:got[2],r:ok?"OK":"NG",who:store.get("lc_who","")});store.set("lc_q",queue);flush();
+  const rec={t:nowStr(),g:a.pn,p:b.pn,gq:a.q??"",pq:b.q??"",r:ok?"OK":"NG",why};
+  logs.unshift(rec);store.set("lc_log",logs.slice(0,2000));renderLog();
+  queue.push({...rec,who:store.get("lc_who","")});store.set("lc_q",queue);flush();
 }
 // ---------- 구글 시트 전송 ----------
 const sheetUrl=()=>store.get("lc_surl","")||SHEET_URL_DEFAULT;
@@ -231,9 +267,9 @@ async function flush(){
 function syncInfo(){const url=sheetUrl();
   $("syncTag").textContent=!url?"미연결":(queue.length?"미전송 "+queue.length+"건":"연결됨");
   $("cnt").textContent=logs.length+(queue.length&&url?" · 시트 미전송 "+queue.length:"")}
-function reset(){step=1;got={1:null,2:null};last=null;streak=0;
+function reset(){step=1;got={1:null,2:null};clearReads();
   [1,2].forEach(n=>{$("v"+n).textContent="-";$("s"+n).classList.remove("done")});
-  $("stepTag").textContent="① 글로비스 식별표";$("hint").textContent="품번이 흰 박스 안에 들어오게 비춰 주세요";
+  $("stepTag").textContent="① 글로비스 식별표";$("hint").textContent="품번과 수량이 흰 박스 안에 들어오게 비춰 주세요";
   $("ov").className="";paused=true;setTimeout(()=>paused=false,800)}
 function beep(ok,len){try{const A=new (window.AudioContext||window.webkitAudioContext)();const o=A.createOscillator(),g=A.createGain();o.connect(g);g.connect(A.destination);o.type="square";o.frequency.value=ok?880:220;g.gain.value=.15;o.start();o.stop(A.currentTime+(len||(ok?.15:.9)))}catch(e){}}
 
@@ -241,21 +277,21 @@ function beep(ok,len){try{const A=new (window.AudioContext||window.webkitAudioCo
 $("fp").onchange=async e=>{const f=e.target.files[0];if(!f)return;paused=true;$("status").textContent="사진 판독 중…";
   try{const u=URL.createObjectURL(f),im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=u});
     const r=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=im.width*r|0;c.height=im.height*r|0;
-    c.getContext("2d").drawImage(im,0,0,c.width,c.height);enhance(c);const t=await ocr(c,true);
-    if(step===2&&isGlovis(t)){$("status").textContent="글로비스 식별표 사진입니다";}
-    else{const id=identify(t);if(id.ok)confirmPn(id.pn);else $("status").textContent="판독 불가 — 다시 촬영"}
+    c.getContext("2d").drawImage(im,0,0,c.width,c.height);enhance(c);const res=await ocr(c,true);
+    if(step===2&&isGlovis(res.text)){$("status").textContent="글로비스 식별표 사진입니다";}
+    else{const id=identify(res.text);if(id.ok)confirmPn(id.pn,await readQty(step,res,c,id.pn));else $("status").textContent="판독 불가 — 다시 촬영"}
   }catch(err){$("status").textContent="오류"}
   e.target.value="";if(!$("ov").className)paused=false};
 
 // ---------- 이력·마스터 ----------
 function renderLog(){$("cnt").textContent=logs.length;$("log").innerHTML="";
-  logs.slice(0,200).forEach(l=>{const tr=document.createElement("tr");[l.t,l.g,l.p,l.r].forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className=v;tr.appendChild(td)});$("log").appendChild(tr)})}
+  logs.slice(0,200).forEach(l=>{const tr=document.createElement("tr");[l.t,l.g+(l.gq!==undefined?" ("+(l.gq===""?"?":l.gq)+")":""),l.p+(l.pq!==undefined?" ("+(l.pq===""?"?":l.pq)+")":""),l.r].forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className=v;tr.appendChild(td)});$("log").appendChild(tr)})}
 $("go").onclick=startCam;
 $("reset").onclick=reset;
 $("ovBtn").onclick=()=>{const ok=$("ov").className==="ok";$("ov").className="";if(ok)reset();else paused=false};
 $("master").value=master.join("\n");
 $("save").onclick=()=>{master=$("master").value.split(/\n/).map(s=>s.trim().toUpperCase()).filter(Boolean);store.set("lc_master",master);$("saveMsg").textContent="품번 "+master.length+"건 저장됨"};
-$("csv").onclick=()=>{const rows=[["일시","글로비스 품번","평화산업 품번","판정"],...logs.map(l=>[l.t,l.g,l.p,l.r])];
+$("csv").onclick=()=>{const rows=[["일시","글로비스 품번","글로비스 수량","평화산업 품번","평화산업 수량","판정","NG 사유"],...logs.map(l=>[l.t,l.g,l.gq??"",l.p,l.pq??"",l.r,l.why??""])];
   const b=new Blob(["﻿"+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\n")],{type:"text/csv"});
   const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="라벨대조_검사이력.csv";a.click()};
 let armed=false;$("clr").onclick=()=>{if(!armed){armed=true;$("clr").textContent="한 번 더 누르면 삭제";setTimeout(()=>{armed=false;$("clr").textContent="이력 삭제"},3000);return}
