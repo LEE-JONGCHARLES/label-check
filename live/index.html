@@ -83,6 +83,15 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
     <div class="row2" style="margin-top:8px"><button class="ghost" id="csv">CSV 저장</button><button class="ghost" id="clr">이력 삭제</button></div>
   </details>
   <details>
+    <summary>구글 시트 기록 설정 (<span id="syncTag">미연결</span>)</summary>
+    <div class="meta">판정 결과가 구글 스프레드시트에 자동으로 한 줄씩 기록됩니다. 인터넷이 끊겨도 휴대폰에 보관했다가 연결되면 자동 전송합니다.</div>
+    <div class="meta" style="margin-top:10px">검사자 이름</div>
+    <input id="who" style="width:100%;font-size:16px;padding:10px;border-radius:8px;border:1px solid var(--line);background:#0f1720;color:var(--ink);margin-top:4px">
+    <div class="meta" style="margin-top:10px">기록 서버 주소 (비워두면 기본 주소 사용)</div>
+    <input id="surl" placeholder="https://script.google.com/macros/s/.../exec" style="width:100%;font-size:14px;padding:10px;border-radius:8px;border:1px solid var(--line);background:#0f1720;color:var(--ink);margin-top:4px">
+    <button class="ghost" id="ssave" style="margin-top:8px">저장 후 미전송분 보내기</button><div class="meta" id="smsg"></div>
+  </details>
+  <details>
     <summary>품번 마스터 (판독 기준 품번)</summary>
     <div class="meta">한 줄에 한 품번. 유사 품번(2S120/2S020 등)은 반드시 둘 다 등록하세요.</div>
     <textarea id="master"></textarea>
@@ -98,6 +107,9 @@ const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v)
 let master=store.get("lc_master",DEF_MASTER);
 let logs=store.get("lc_log",[]);
 const $=id=>document.getElementById(id);
+const SHEET_URL_DEFAULT="";          // 구글 Apps Script 웹 앱 주소
+const SHEET_KEY="pndt-label-check";
+let queue=store.get("lc_q",[]);
 let step=1, got={1:null,2:null}, last=null, streak=0, running=false, paused=false, busy=false;
 
 // ---------- 품번 판정 ----------
@@ -172,6 +184,7 @@ async function loop(){
     busy=false;await sleep(250);
   }
 }
+const nowStr=()=>{const d=new Date(),z=n=>String(n).padStart(2,"0");return d.getFullYear()+"-"+z(d.getMonth()+1)+"-"+z(d.getDate())+" "+z(d.getHours())+":"+z(d.getMinutes())+":"+z(d.getSeconds())};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function handleText(t){
   if(step===2&&isGlovis(t)){$("hint").textContent="글로비스 식별표입니다 → 평화산업 식별표를 비춰 주세요";last=null;streak=0;$("guide").classList.remove("hit");return}
@@ -197,9 +210,27 @@ function judge(){
   $("ovPns").innerHTML="";[["글로비스",got[1]],["평화산업",got[2]]].forEach(([k,v])=>{const d=document.createElement("div");d.textContent=k+"  "+v;$("ovPns").appendChild(d)});
   $("ovBtn").textContent=ok?"다음 박스 검사":"확인 (검사대기 처리)";
   beep(ok);if(!ok&&navigator.vibrate)navigator.vibrate([400,150,400,150,400]);
-  logs.unshift({t:new Date().toLocaleString("ko-KR",{hour12:false}),g:got[1],p:got[2],r:ok?"OK":"NG"});
+  logs.unshift({t:nowStr(),g:got[1],p:got[2],r:ok?"OK":"NG"});
   store.set("lc_log",logs.slice(0,2000));renderLog();
+  queue.push({t:logs[0].t,g:got[1],p:got[2],r:ok?"OK":"NG",who:store.get("lc_who","")});store.set("lc_q",queue);flush();
 }
+// ---------- 구글 시트 전송 ----------
+const sheetUrl=()=>store.get("lc_surl","")||SHEET_URL_DEFAULT;
+let flushing=false;
+async function flush(){
+  if(flushing)return;const url=sheetUrl();
+  if(!url){syncInfo();return}
+  flushing=true;
+  while(queue.length){
+    try{await fetch(url,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({...queue[0],k:SHEET_KEY})});
+      queue.shift();store.set("lc_q",queue);}
+    catch(e){break}
+  }
+  flushing=false;syncInfo();
+}
+function syncInfo(){const url=sheetUrl();
+  $("syncTag").textContent=!url?"미연결":(queue.length?"미전송 "+queue.length+"건":"연결됨");
+  $("cnt").textContent=logs.length+(queue.length&&url?" · 시트 미전송 "+queue.length:"")}
 function reset(){step=1;got={1:null,2:null};last=null;streak=0;
   [1,2].forEach(n=>{$("v"+n).textContent="-";$("s"+n).classList.remove("done")});
   $("stepTag").textContent="① 글로비스 식별표";$("hint").textContent="품번이 흰 박스 안에 들어오게 비춰 주세요";
@@ -230,6 +261,9 @@ $("csv").onclick=()=>{const rows=[["일시","글로비스 품번","평화산업 
 let armed=false;$("clr").onclick=()=>{if(!armed){armed=true;$("clr").textContent="한 번 더 누르면 삭제";setTimeout(()=>{armed=false;$("clr").textContent="이력 삭제"},3000);return}
   armed=false;logs=[];store.set("lc_log",logs);renderLog();$("clr").textContent="이력 삭제"};
 renderLog();
+$("who").value=store.get("lc_who","");$("surl").value=store.get("lc_surl","");
+$("ssave").onclick=()=>{store.set("lc_who",$("who").value.trim());store.set("lc_surl",$("surl").value.trim());$("smsg").textContent="저장됨";flush()};
+window.addEventListener("online",flush);setInterval(flush,30000);flush();
 })();
 </script>
 </body>
