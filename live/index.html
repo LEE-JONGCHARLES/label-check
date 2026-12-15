@@ -101,19 +101,23 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
     <button class="ghost" id="ssave" style="margin-top:8px">저장 후 미전송분 보내기</button><div class="meta" id="smsg"></div>
   </details>
   <details>
-    <summary>품번 마스터 (판독 기준 품번)</summary>
-    <div class="meta">한 줄에 한 품번. 유사 품번(2S120/2S020 등)은 반드시 둘 다 등록하세요.</div>
-    <textarea id="master"></textarea>
-    <button class="ghost" id="save" style="margin-top:8px">저장</button><div class="meta" id="saveMsg"></div>
+    <summary>품목 마스터 (<span id="mCnt">0</span>품목)</summary>
+    <div class="meta">구글 시트의 '품목마스터' 탭에서 추가·수정하면 모든 휴대폰에 반영됩니다. 앱을 열 때 자동으로 불러옵니다.</div>
+    <div style="overflow-x:auto"><table><thead><tr><th>국가</th><th>글로비스</th><th>평화산업</th><th>적입수량</th></tr></thead><tbody id="mList"></tbody></table></div>
+    <button class="ghost" id="mLoad" style="margin-top:8px">시트에서 다시 불러오기</button><div class="meta" id="mMsg"></div>
   </details>
 </div>
 
 <script>
 (function(){
-const DEF_MASTER=["23124-2S120","23124-2S020"];
+const DEF_MASTER=[["HMI","23124-2A004","23124-2A004",576],["KaSK","23124-2U000","23124-2U000",210],["KaSK","23124-2M710","23124-2M710",432],
+  ["KaSK","23124-2MTA0","23124-2MTA0",432],["KaSK","23124-2MTA1","23124-2MTA1",432],["HMMA","23124-2S020","23124-2S020",336],
+  ["HMMA","23124-2S120","23124-2S120",240],["HMMA","23124-2M710","23124-2M710",336],["HMMA","23124-2MTA1","23124-2MTA1",336],
+  ["HMMA","23124-2MSC0","23124-2MSC0",336]].map(([n,g,p,std])=>({n,g,p,std}));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},
              set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-let master=store.get("lc_master",DEF_MASTER);
+let master=store.get("lc_master2",DEF_MASTER);
+const cands=st=>[...new Set(master.map(r=>st===1?r.g:r.p))];
 let logs=store.get("lc_log",[]);
 const $=id=>document.getElementById(id);
 const SHEET_URL_DEFAULT="https://script.google.com/macros/s/AKfycbwyyRApGdVUNeqIFP3uCwk-ZKYiG4a3zWhnMoPYRSK23iUYU1iCVTSkiZdujWo9TJAkOw/exec";          // 구글 Apps Script 웹 앱 주소
@@ -128,8 +132,8 @@ function lev(a,b){let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i+
 function bestSub(text,pat){const t=canon(text),P=canon(pat);let best=99;
   for(let L=P.length-1;L<=P.length+1;L++)for(let i=0;i<=Math.max(0,t.length-L);i++){const d=lev(t.substr(i,L),P);if(d<best)best=d}
   return best}
-function identify(text){
-  const sc=master.map(m=>({m,d:bestSub(text,m)})).sort((a,b)=>a.d-b.d);
+function identify(text,st){
+  const sc=cands(st).map(m=>({m,d:bestSub(text,m)})).sort((a,b)=>a.d-b.d);
   if(!sc.length)return{ok:false};const b=sc[0],s=sc[1];
   if(b.d>2)return{ok:false};if(s&&s.d-b.d<1)return{ok:false};
   return{ok:true,pn:b.m,d:b.d};
@@ -225,7 +229,7 @@ function clearReads(){last=null;streak=0;qReads={};$("guide").classList.remove("
 async function handleFrame(res,canvas){
   if(paused)return;
   if(step===2&&isGlovis(res.text)){$("hint").textContent="글로비스 식별표입니다 → 평화산업 식별표를 비춰 주세요";clearReads();return}
-  const id=identify(res.text);
+  const id=identify(res.text,step);
   if(!id.ok){$("status").textContent="품번 찾는 중";clearReads();return}
   $("guide").classList.add("hit");
   if(id.pn===last)streak++;else{last=id.pn;streak=1;qReads={}}
@@ -247,18 +251,24 @@ function confirmPn(pn,q){
 }
 function judge(){
   paused=true;const a=got[1],b=got[2];
-  const pnOk=a.pn===b.pn,qKnown=a.q!=null&&b.q!=null,qOk=qKnown&&a.q===b.q,ok=pnOk&&qOk;
-  const why=ok?"":(!pnOk?"품번 불일치":(!qKnown?"수량 판독 불가":"수량 불일치"));
+  const rows=master.filter(r=>r.g===a.pn&&r.p===b.pn);            // 같은 품목(행)인지
+  const pnOk=rows.length>0,qKnown=a.q!=null&&b.q!=null,qOk=qKnown&&a.q===b.q;
+  const stds=[...new Set(rows.map(r=>r.std).filter(v=>v!=null))];
+  const stdOk=!stds.length||stds.includes(a.q);                    // 적입수량 기준
+  const ok=pnOk&&qOk&&stdOk;
+  const hit=rows.filter(r=>r.std===a.q);const nation=[...new Set((hit.length?hit:rows).map(r=>r.n))].join("/");
+  const why=ok?"":(!pnOk?"품번 불일치":(!qKnown?"수량 판독 불가":(!qOk?"수량 불일치":"적입수량 상이 (기준 "+stds.join("/")+")")));
   const O=$("ov");O.className=ok?"ok":"ng";$("ovMark").textContent=ok?"OK":"NG";
-  $("ovMsg").textContent=ok?"품번·수량 일치 · 출하 가능":why+" · "+(!pnOk||qKnown?"출하 금지":"수량 재확인");
+  $("ovMsg").textContent=ok?"품번·수량 일치 · 출하 가능":why+" · "+(!pnOk||(qKnown&&!qOk)?"출하 금지":"수량 재확인");
   $("ovPns").innerHTML="";[["글로비스",a],["평화산업",b]].forEach(([k,v])=>{const d=document.createElement("div");d.textContent=k+"  "+v.pn+"  /  "+(v.q??"?")+" EA";$("ovPns").appendChild(d)});
+  if(pnOk){const d=document.createElement("div");d.style.fontSize="15px";d.textContent=(nation||"-")+" · 기준 적입수량 "+(stds.join("/")||"-");$("ovPns").appendChild(d)}
   $("ovBtn").textContent=ok?"다음 박스 검사":"확인 (검사대기 처리)";
   beep(ok);if(!ok&&navigator.vibrate)navigator.vibrate([400,150,400,150,400]);
-  const rec={t:nowStr(),g:a.pn,p:b.pn,gq:a.q??"",pq:b.q??"",r:ok?"OK":"NG",why};
+  const rec={t:nowStr(),n:nation,g:a.pn,p:b.pn,gq:a.q??"",pq:b.q??"",std:stds.join("/"),r:ok?"OK":"NG",why};
   logs.unshift(rec);store.set("lc_log",logs.slice(0,2000));renderLog();
   queue.push({...rec,who:store.get("lc_who",""),hold:true});store.set("lc_q",queue);   // 비고 입력 후 전송
   $("note").value="";$("chips").innerHTML="";
-  (ok?[]:["라벨 교체 후 재검사","실물 품번 재확인","수량 재확인","오인식 (육안 확인 OK)"]).forEach(t=>{
+  (ok?[]:["라벨 교체 후 재검사","실물 품번 재확인","수량 재확인","잔량 박스 (확인 OK)","오인식 (육안 확인 OK)"]).forEach(t=>{
     const c=document.createElement("button");c.className="chip";c.textContent=t;
     c.onclick=()=>{c.classList.toggle("on");$("note").value=[...$("chips").querySelectorAll(".on")].map(x=>x.textContent).join(", ")};
     $("chips").appendChild(c)});
@@ -292,7 +302,7 @@ $("fp").onchange=async e=>{const f=e.target.files[0];if(!f)return;paused=true;$(
     const r=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=im.width*r|0;c.height=im.height*r|0;
     c.getContext("2d").drawImage(im,0,0,c.width,c.height);enhance(c);const res=await ocr(c,true);
     if(step===2&&isGlovis(res.text)){$("status").textContent="글로비스 식별표 사진입니다";}
-    else{const id=identify(res.text);if(id.ok)confirmPn(id.pn,await readQty(step,res,c,id.pn));else $("status").textContent="판독 불가 — 다시 촬영"}
+    else{const id=identify(res.text,step);if(id.ok)confirmPn(id.pn,await readQty(step,res,c,id.pn));else $("status").textContent="판독 불가 — 다시 촬영"}
   }catch(err){$("status").textContent="오류"}
   e.target.value="";if(!$("ov").className)paused=false};
 
@@ -306,8 +316,15 @@ $("ovBtn").onclick=()=>{const ok=$("ov").className==="ok";const note=$("note").v
   if(logs[0]){logs[0].note=note;store.set("lc_log",logs);renderLog()}
   flush();$("ov").className="";if(ok)reset();else paused=false};
 queue.forEach(x=>delete x.hold);store.set("lc_q",queue);   // 앱을 닫았다 열면 보류분도 전송
-$("master").value=master.join("\n");
-$("save").onclick=()=>{master=$("master").value.split(/\n/).map(s=>s.trim().toUpperCase()).filter(Boolean);store.set("lc_master",master);$("saveMsg").textContent="품번 "+master.length+"건 저장됨"};
+function renderMaster(){$("mCnt").textContent=master.length;$("mList").innerHTML="";
+  master.forEach(r=>{const tr=document.createElement("tr");[r.n,r.g,r.p,r.std].forEach(v=>{const td=document.createElement("td");td.textContent=v??"";tr.appendChild(td)});$("mList").appendChild(tr)})}
+async function loadMaster(manual){const url=sheetUrl();if(!url)return;
+  try{const r=await fetch(url+"?action=master",{cache:"no-store"});const j=await r.json();
+    const rows=(j.rows||[]).map(x=>({n:String(x.n||""),g:String(x.g||"").trim().toUpperCase(),p:String(x.p||"").trim().toUpperCase(),std:x.std===""||x.std==null?null:Number(x.std)})).filter(x=>x.g&&x.p);
+    if(rows.length){master=rows;store.set("lc_master2",master);renderMaster();if(manual)$("mMsg").textContent=rows.length+"품목 불러옴"}
+  }catch(e){if(manual)$("mMsg").textContent="불러오기 실패 — 시트 코드를 새 버전으로 배포했는지 확인 (지금 목록으로 계속 사용)"}}
+$("mLoad").onclick=()=>loadMaster(true);
+renderMaster();loadMaster(false);
 $("csv").onclick=()=>{const rows=[["일시","글로비스 품번","글로비스 수량","평화산업 품번","평화산업 수량","판정","비고"],...logs.map(l=>[l.t,l.g,l.gq??"",l.p,l.pq??"",l.r,[l.why,l.note].filter(Boolean).join(" / ")])];
   const b=new Blob(["﻿"+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\n")],{type:"text/csv"});
   const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="라벨대조_검사이력.csv";a.click()};
