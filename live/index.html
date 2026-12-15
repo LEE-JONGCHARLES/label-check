@@ -60,7 +60,8 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
 <div id="noteBox"><div class="nl">비고 (사유·조치 입력, 선택)</div><div id="chips"></div><input id="note" placeholder="직접 입력"></div>
 <button id="ovBtn"></button></div>
 
-<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1215-QR2</span></h1><small id="status">대기</small></header>
+<div id="testBar" style="display:none;background:#e08a00;color:#111;font-weight:800;text-align:center;padding:6px;font-size:14px">⚠ 테스트 모드 — 본 검사이력에 기록되지 않습니다</div>
+<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1215-T</span></h1><small id="status">대기</small></header>
 
 <div id="cam">
   <video id="vid" playsinline muted autoplay></video>
@@ -102,6 +103,7 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
   <details>
     <summary>구글 시트 기록 설정 (<span id="syncTag">미연결</span>)</summary>
     <div class="meta">판정 결과가 구글 스프레드시트에 자동으로 한 줄씩 기록됩니다. 인터넷이 끊겨도 휴대폰에 보관했다가 연결되면 자동 전송합니다.</div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:700"><input type="checkbox" id="testMode" style="width:22px;height:22px"> 테스트 모드 (시트의 '테스트이력' 탭에 따로 기록)</label>
     <div class="meta" style="margin-top:10px">검사자 이름</div>
     <input id="who" style="width:100%;font-size:16px;padding:10px;border-radius:8px;border:1px solid var(--line);background:#0f1720;color:var(--ink);margin-top:4px">
     <div class="meta" style="margin-top:10px">기록 서버 주소 (비워두면 기본 주소 사용)</div>
@@ -354,7 +356,7 @@ function judge(){
   if(pnOk){const d=document.createElement("div");d.style.fontSize="15px";d.textContent=(nation||"-")+" · 기준 적입수량 "+(stdShow||"-");$("ovPns").appendChild(d)}
   $("ovBtn").textContent=ok?"다음 박스 검사":"확인 (검사대기 처리)";
   beep(ok);if(!ok&&navigator.vibrate)navigator.vibrate([400,150,400,150,400]);
-  const rec={t:nowStr(),n:nation,g:a.pn,p:b.pn,gq:a.q??"",pq:b.q??"",std:stdShow,r:ok?"OK":"NG",why};
+  const rec={t:nowStr(),n:nation,g:a.pn,p:b.pn,gq:a.q??"",pq:b.q??"",std:stdShow,r:ok?"OK":"NG",why};if(store.get("lc_test",false))rec.test=true;
   logs.unshift(rec);store.set("lc_log",logs.slice(0,2000));renderLog();
   queue.push({...rec,who:store.get("lc_who",""),hold:true});store.set("lc_q",queue);   // 비고 입력 후 전송
   $("note").value="";$("chips").innerHTML="";
@@ -405,7 +407,7 @@ $("fp").onchange=async e=>{const f=e.target.files[0];if(!f)return;paused=true;$(
 
 // ---------- 이력·마스터 ----------
 function renderLog(){$("cnt").textContent=logs.length;$("log").innerHTML="";
-  logs.slice(0,200).forEach(l=>{const tr=document.createElement("tr");[l.t,l.g+(l.gq!==undefined?" ("+(l.gq===""?"?":l.gq)+")":""),l.p+(l.pq!==undefined?" ("+(l.pq===""?"?":l.pq)+")":""),l.r].forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className=v;tr.appendChild(td)});$("log").appendChild(tr)})}
+  logs.slice(0,200).forEach(l=>{const tr=document.createElement("tr");[(l.test?"[테스트] ":"")+l.t,l.g+(l.gq!==undefined?" ("+(l.gq===""?"?":l.gq)+")":""),l.p+(l.pq!==undefined?" ("+(l.pq===""?"?":l.pq)+")":""),l.r].forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className=v;tr.appendChild(td)});$("log").appendChild(tr)})}
 $("go").onclick=startCam;
 $("reset").onclick=reset;
 $("ovBtn").onclick=()=>{const ok=$("ov").className==="ok";const note=$("note").value.trim();
@@ -428,7 +430,9 @@ $("csv").onclick=()=>{const rows=[["일시","글로비스 품번","글로비스 
 let armed=false;$("clr").onclick=()=>{if(!armed){armed=true;$("clr").textContent="한 번 더 누르면 삭제";setTimeout(()=>{armed=false;$("clr").textContent="이력 삭제"},3000);return}
   armed=false;logs=[];store.set("lc_log",logs);renderLog();$("clr").textContent="이력 삭제"};
 renderLog();
-$("who").value=store.get("lc_who","");$("surl").value=store.get("lc_surl","");
+$("who").value=store.get("lc_who","");
+function applyTest(){const on=store.get("lc_test",false);$("testMode").checked=on;$("testBar").style.display=on?"":"none"}
+$("testMode").onchange=()=>{store.set("lc_test",$("testMode").checked);applyTest()};applyTest();$("surl").value=store.get("lc_surl","");
 $("ssave").onclick=()=>{store.set("lc_who",$("who").value.trim());store.set("lc_surl",$("surl").value.trim());$("smsg").textContent="저장됨";flush()};
 window.addEventListener("online",flush);setInterval(flush,30000);flush();
 })();
