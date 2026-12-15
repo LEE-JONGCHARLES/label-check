@@ -313,14 +313,15 @@ function judge(){
   const stdOk=!stds.length||stds.includes(a.q);                    // 적입수량 기준
   const ok=pnOk&&qOk&&stdOk;
   const hit=rows.filter(r=>r.std===a.q);const nation=[...new Set((hit.length?hit:rows).map(r=>r.n))].join("/");
+  const stdShow=hit.length?String(hit[0].std):stds.join("/");
   const why=ok?"":(!pnOk?"품번 불일치":(!qKnown?"수량 판독 불가":(!qOk?"수량 불일치":"적입수량 상이 (기준 "+stds.join("/")+")")));
   const O=$("ov");O.className=ok?"ok":"ng";$("ovMark").textContent=ok?"OK":"NG";
   $("ovMsg").textContent=ok?"품번·수량 일치 · 출하 가능":why+" · "+(!pnOk||(qKnown&&!qOk)?"출하 금지":"수량 재확인");
   $("ovPns").innerHTML="";[["글로비스",a],["평화산업",b]].forEach(([k,v])=>{const d=document.createElement("div");d.textContent=k+"  "+v.pn+"  /  "+(v.q??"?")+" EA";$("ovPns").appendChild(d)});
-  if(pnOk){const d=document.createElement("div");d.style.fontSize="15px";d.textContent=(nation||"-")+" · 기준 적입수량 "+(stds.join("/")||"-");$("ovPns").appendChild(d)}
+  if(pnOk){const d=document.createElement("div");d.style.fontSize="15px";d.textContent=(nation||"-")+" · 기준 적입수량 "+(stdShow||"-");$("ovPns").appendChild(d)}
   $("ovBtn").textContent=ok?"다음 박스 검사":"확인 (검사대기 처리)";
   beep(ok);if(!ok&&navigator.vibrate)navigator.vibrate([400,150,400,150,400]);
-  const rec={t:nowStr(),n:nation,g:a.pn,p:b.pn,gq:a.q??"",pq:b.q??"",std:stds.join("/"),r:ok?"OK":"NG",why};
+  const rec={t:nowStr(),n:nation,g:a.pn,p:b.pn,gq:a.q??"",pq:b.q??"",std:stdShow,r:ok?"OK":"NG",why};
   logs.unshift(rec);store.set("lc_log",logs.slice(0,2000));renderLog();
   queue.push({...rec,who:store.get("lc_who",""),hold:true});store.set("lc_q",queue);   // 비고 입력 후 전송
   $("note").value="";$("chips").innerHTML="";
