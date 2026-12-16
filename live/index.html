@@ -61,7 +61,7 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
 <button id="ovBtn"></button></div>
 
 <div id="testBar" style="display:none;background:#e08a00;color:#111;font-weight:800;text-align:center;padding:6px;font-size:14px">⚠ 테스트 모드 — 본 검사이력에 기록되지 않습니다</div>
-<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1216-W</span></h1><small id="status">대기</small></header>
+<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1216-S</span></h1><small id="status">대기</small></header>
 
 <div id="cam">
   <video id="vid" playsinline muted autoplay></video>
@@ -297,7 +297,9 @@ async function readQRs(src){
 function parseGQR(list){
   for(const s0 of list){const s=String(s0).toUpperCase();
     for(const g of cands(1)){const k=g.replace(/-/g,""),i=s.indexOf(k);if(i<0)continue;
-      const m=s.slice(i+k.length).match(/^\s*(\d{6})/);return{pn:g,q:m?parseInt(m[1],10):null}}
+      const m=s.slice(i+k.length).match(/^\s*(\d{6})([0-9A-Z]{11})?/);   // 수량 6자리 + 시리얼 11자리
+      const ord=s.slice(0,i).replace(/[^0-9A-Z]/g,"").slice(-10);           // 앞의 오더넘버 (C 다음 10자리)
+      return{pn:g,q:m?parseInt(m[1],10):null,ord,ser:m&&m[2]?m[2]:""}}
     const m=s.match(/(\d{5}[0-9A-Z]{5})\s+\d{6}/);if(m)return{unknown:m[1].slice(0,5)+"-"+m[1].slice(5)}}
   return null}
 async function loop(){
@@ -305,7 +307,7 @@ async function loop(){
     if(paused||busy){await sleep(200);continue}
     if(step===1){   // 글로비스: QR 먼저 (1회로 확정)
       busy=true;let g=null;try{g=parseGQR(await readQRs(vid))}catch(e){}busy=false;
-      if(g&&g.pn&&g.q!=null){$("guide").classList.add("hit");confirmPn(g.pn,g.q,"QR");await sleep(250);continue}
+      if(g&&g.pn&&g.q!=null){$("guide").classList.add("hit");confirmPn(g.pn,g.q,"QR",{ord:g.ord,ser:g.ser});await sleep(250);continue}
       if(g&&g.unknown){$("status").textContent="미등록 품번 "+g.unknown+" (품목마스터 확인)";await sleep(400);continue}
     }
     const c=grab();if(!c){await sleep(300);continue}
@@ -335,8 +337,8 @@ async function handleFrame(res,canvas){
   else if(streak>=8)confirmPn(id.pn,null);                          // 수량을 끝내 못 읽음
   else if(streak>=3&&sure==null)$("hint").textContent="수량 칸까지 흰 박스 안에 들어오게 비춰 주세요";
 }
-function confirmPn(pn,q){
-  got[step]={pn,q};$("v"+step).textContent=pn+"  ·  "+(q??"수량 ?");$("s"+step).classList.add("done");beep(true,.08);
+function confirmPn(pn,q,src,extra){
+  got[step]={pn,q,...(extra||{})};$("v"+step).textContent=pn+"  ·  "+(q??"수량 ?");$("s"+step).classList.add("done");beep(true,.08);
   if(navigator.vibrate)navigator.vibrate(80);
   clearReads();
   if(step===1){step=2;paused=true;$("stepTag").textContent="② 평화산업 부품식별표";$("hint").textContent="평화산업 식별표의 부품번호와 납품수량을 흰 박스 안에 비춰 주세요";
@@ -356,10 +358,13 @@ function judge(){
   const O=$("ov");O.className=ok?"ok":"ng";$("ovMark").textContent=ok?"OK":"NG";
   $("ovMsg").textContent=ok?"품번·수량 일치 · 출하 가능":why+" · "+(!pnOk||(qKnown&&!qOk)?"출하 금지":"수량 재확인");
   $("ovPns").innerHTML="";[["글로비스",a],["평화산업",b]].forEach(([k,v])=>{const d=document.createElement("div");d.textContent=k+"  "+v.pn+"  /  "+(v.q??"?")+" EA";$("ovPns").appendChild(d)});
+  if(a.ord||a.ser){const d=document.createElement("div");d.style.fontSize="14px";d.style.opacity=".85";d.textContent="오더 "+(a.ord||"-")+" · S/N "+(a.ser||"-");$("ovPns").appendChild(d)}
   if(pnOk){const d=document.createElement("div");d.style.fontSize="15px";d.textContent=(nation||"-")+" · 기준 적입수량 "+(stdShow||"-");$("ovPns").appendChild(d)}
   $("ovBtn").textContent=ok?"다음 카툰 검사":"확인 (검사대기 처리)";
   beep(ok);if(!ok&&navigator.vibrate)navigator.vibrate([400,150,400,150,400]);
-  const rec={t:nowStr(),n:nation,g:a.pn,p:b.pn,gq:a.q??"",pq:b.q??"",std:stdShow,r:ok?"OK":"NG",why};if(store.get("lc_test",false))rec.test=true;
+  const dup=!!(a.ser&&logs.some(l=>l.ser===a.ser&&l.r==="OK"));   // 이미 OK 처리된 카툰을 또 찍음
+  const rec={t:nowStr(),n:nation,g:a.pn,p:b.pn,gq:a.q??"",pq:b.q??"",std:stdShow,r:ok?"OK":"NG",why,ord:a.ord||"",ser:a.ser||""};
+  if(dup){const d=document.createElement("div");d.style.cssText="font-size:15px;background:#f2b01e;color:#111;border-radius:8px;padding:4px 8px;margin-top:6px";d.textContent="⚠ 이미 OK 처리된 카툰입니다 (S/N "+a.ser+")";$("ovPns").appendChild(d)}if(store.get("lc_test",false))rec.test=true;
   logs.unshift(rec);store.set("lc_log",logs.slice(0,2000));renderLog();
   queue.push({...rec,who:store.get("lc_who","")||"(미입력)",hold:true});store.set("lc_q",queue);   // 비고 입력 후 전송
   $("note").value="";$("chips").innerHTML="";
@@ -367,6 +372,7 @@ function judge(){
     const c=document.createElement("button");c.className="chip";c.textContent=t;
     c.onclick=()=>{c.classList.toggle("on");$("note").value=[...$("chips").querySelectorAll(".on")].map(x=>x.textContent).join(", ")};
     $("chips").appendChild(c)});
+  if(dup)$("note").value="동일 카툰 재검사";
 }
 // ---------- 구글 시트 전송 ----------
 const sheetUrl=()=>store.get("lc_surl","")||SHEET_URL_DEFAULT;
@@ -397,7 +403,7 @@ $("fp").onchange=async e=>{const f=e.target.files[0];if(!f)return;paused=true;$(
     const r=Math.min(1,1600/Math.max(im.width,im.height));let c=document.createElement("canvas");c.width=im.width*r|0;c.height=im.height*r|0;
     c.getContext("2d").drawImage(im,0,0,c.width,c.height);
     if(step===1){const g=parseGQR(await readQRs(c));
-      if(g&&g.pn&&g.q!=null){confirmPn(g.pn,g.q,"QR");e.target.value="";if(!$("ov").className)paused=false;return}}
+      if(g&&g.pn&&g.q!=null){confirmPn(g.pn,g.q,"QR",{ord:g.ord,ser:g.ser});e.target.value="";if(!$("ov").className)paused=false;return}}
     let res=null,src=null;   // 흑백 → 절반 크기 → 대비 강조 순서로 시도
     for(const v of [()=>gray(copyC(c)),()=>gray(scaled(c,.5)),()=>enhance(copyC(c))]){
       const cc=v(),r=await ocr(cc,true);if(!res){res=r;src=cc}
