@@ -61,7 +61,7 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
 <button id="ovBtn"></button></div>
 
 <div id="testBar" style="display:none;background:#e08a00;color:#111;font-weight:800;text-align:center;padding:6px;font-size:14px">⚠ 테스트 모드 — 본 검사이력에 기록되지 않습니다</div>
-<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1215-T</span></h1><small id="status">대기</small></header>
+<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1216-W</span></h1><small id="status">대기</small></header>
 
 <div id="cam">
   <video id="vid" playsinline muted autoplay></video>
@@ -71,6 +71,8 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
   <div id="start">
     <div style="font-size:20px;font-weight:800">카메라를 켜서 자동 판독</div>
     <div class="meta">라벨을 비추기만 하면 품번을 읽고<br>두 식별표가 같으면 OK, 다르면 NG를 표시합니다</div>
+    <label for="who0" style="font-weight:800;font-size:15px;margin-top:6px">검사자 이름 (필수)</label>
+    <input id="who0" placeholder="예: 홍길동" autocomplete="name" style="width:100%;max-width:320px;font-size:18px;padding:12px;border-radius:10px;border:2px solid #f2b01e;background:#0f1720;color:var(--ink);text-align:center">
     <button id="go" style="max-width:320px">카메라 켜기</button>
     <div class="meta" id="startMsg"></div>
   </div>
@@ -82,6 +84,7 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
 </div>
 
 <div class="wrap">
+  <div class="meta" style="text-align:center;margin:0 0 8px">검사자: <b id="whoShow" style="color:var(--ink)"></b> · <a href="#" id="whoEdit" style="color:#9fc3ff">변경</a></div>
   <div class="row2">
     <button class="ghost" id="camBtn" style="display:none">📷 카메라 전환</button>
     <button class="ghost" id="zoomBtn" style="display:none">🔍 1x</button>
@@ -358,7 +361,7 @@ function judge(){
   beep(ok);if(!ok&&navigator.vibrate)navigator.vibrate([400,150,400,150,400]);
   const rec={t:nowStr(),n:nation,g:a.pn,p:b.pn,gq:a.q??"",pq:b.q??"",std:stdShow,r:ok?"OK":"NG",why};if(store.get("lc_test",false))rec.test=true;
   logs.unshift(rec);store.set("lc_log",logs.slice(0,2000));renderLog();
-  queue.push({...rec,who:store.get("lc_who",""),hold:true});store.set("lc_q",queue);   // 비고 입력 후 전송
+  queue.push({...rec,who:store.get("lc_who","")||"(미입력)",hold:true});store.set("lc_q",queue);   // 비고 입력 후 전송
   $("note").value="";$("chips").innerHTML="";
   (ok?[]:["라벨 교체 후 재검사","실물 품번 재확인","수량 재확인","잔량 카툰 (확인 OK)","오인식 (육안 확인 OK)"]).forEach(t=>{
     const c=document.createElement("button");c.className="chip";c.textContent=t;
@@ -408,7 +411,9 @@ $("fp").onchange=async e=>{const f=e.target.files[0];if(!f)return;paused=true;$(
 // ---------- 이력·마스터 ----------
 function renderLog(){$("cnt").textContent=logs.length;$("log").innerHTML="";
   logs.slice(0,200).forEach(l=>{const tr=document.createElement("tr");[(l.test?"[테스트] ":"")+l.t,l.g+(l.gq!==undefined?" ("+(l.gq===""?"?":l.gq)+")":""),l.p+(l.pq!==undefined?" ("+(l.pq===""?"?":l.pq)+")":""),l.r].forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className=v;tr.appendChild(td)});$("log").appendChild(tr)})}
-$("go").onclick=startCam;
+$("go").onclick=()=>{const n=$("who0").value.trim();
+  if(!n){$("startMsg").textContent="검사자 이름을 먼저 입력해 주세요";$("who0").focus();return}
+  setWho(n);startCam()};
 $("reset").onclick=reset;
 $("ovBtn").onclick=()=>{const ok=$("ov").className==="ok";const note=$("note").value.trim();
   queue.forEach(x=>{if(x.hold){x.note=note;delete x.hold}});store.set("lc_q",queue);
@@ -430,7 +435,11 @@ $("csv").onclick=()=>{const rows=[["일시","글로비스 품번","글로비스 
 let armed=false;$("clr").onclick=()=>{if(!armed){armed=true;$("clr").textContent="한 번 더 누르면 삭제";setTimeout(()=>{armed=false;$("clr").textContent="이력 삭제"},3000);return}
   armed=false;logs=[];store.set("lc_log",logs);renderLog();$("clr").textContent="이력 삭제"};
 renderLog();
-$("who").value=store.get("lc_who","");
+function setWho(n){store.set("lc_who",n);$("who").value=n;$("who0").value=n;$("whoShow").textContent=n||"미입력";$("whoShow").style.color=n?"":"#ff5a66"}
+setWho(store.get("lc_who",""));
+$("who").oninput=()=>setWho($("who").value.trim());
+$("who0").oninput=()=>{store.set("lc_who",$("who0").value.trim())};
+$("whoEdit").onclick=e=>{e.preventDefault();const d=$("who").closest("details");if(d)d.open=true;$("who").focus();$("who").select()};
 function applyTest(){const on=store.get("lc_test",false);$("testMode").checked=on;$("testBar").style.display=on?"":"none"}
 $("testMode").onchange=()=>{store.set("lc_test",$("testMode").checked);applyTest()};applyTest();$("surl").value=store.get("lc_surl","");
 $("ssave").onclick=()=>{store.set("lc_who",$("who").value.trim());store.set("lc_surl",$("surl").value.trim());$("smsg").textContent="저장됨";flush()};
