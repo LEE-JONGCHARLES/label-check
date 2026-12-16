@@ -364,6 +364,7 @@ function judge(){
   beep(ok);if(!ok&&navigator.vibrate)navigator.vibrate([400,150,400,150,400]);
   const dup=!!(a.ser&&logs.some(l=>l.ser===a.ser&&l.r==="OK"));   // 이미 OK 처리된 카툰을 또 찍음
   const rec={t:nowStr(),n:nation,g:a.pn,p:b.pn,gq:a.q??"",pq:b.q??"",std:stdShow,r:ok?"OK":"NG",why,ord:a.ord||"",ser:a.ser||""};
+  if(!a.ord){const d=document.createElement("div");d.style.cssText="font-size:14px;background:#f2b01e;color:#111;border-radius:8px;padding:4px 8px;margin-top:6px";d.textContent="⚠ 글로비스 QR 미판독 → 출하 대조에서 빠짐. QR이 보이게 다시 검사해 주세요";$("ovPns").appendChild(d)}
   if(dup){const d=document.createElement("div");d.style.cssText="font-size:15px;background:#f2b01e;color:#111;border-radius:8px;padding:4px 8px;margin-top:6px";d.textContent="⚠ 이미 OK 처리된 카툰입니다 (S/N "+a.ser+")";$("ovPns").appendChild(d)}if(store.get("lc_test",false))rec.test=true;
   logs.unshift(rec);store.set("lc_log",logs.slice(0,2000));renderLog();
   queue.push({...rec,who:store.get("lc_who","")||"(미입력)",hold:true});store.set("lc_q",queue);   // 비고 입력 후 전송
