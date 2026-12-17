@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>식별표 품번 대조 검사 (실시간)</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="라벨검사">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#18324f">
 <script src="lib/tesseract.min.js"></script>
 <script src="lib/zbar.js"></script>
 <script src="lib/jsQR.js"></script>
@@ -67,7 +74,7 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
 <button id="ovBtn"></button></div>
 
 <div id="testBar" style="display:none;background:#e08a00;color:#111;font-weight:800;text-align:center;padding:6px;font-size:14px">⚠ 테스트 모드 — 본 검사이력에 기록되지 않습니다</div>
-<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1217-R</span></h1><small id="status">대기</small></header>
+<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1217-I</span></h1><small id="status">대기</small></header>
 
 <div id="cam">
   <video id="vid" playsinline muted autoplay></video>
