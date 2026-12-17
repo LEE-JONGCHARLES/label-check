@@ -34,6 +34,10 @@ input[type=file]{display:none}
 details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:8px}
 summary{font-weight:700;cursor:pointer}
 table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+.tabs{display:flex;gap:6px;margin:8px 0 4px}.tabs button{flex:1;padding:9px 4px;border-radius:10px;border:1px solid var(--line);background:transparent;color:inherit;font-size:13px;font-weight:700}
+.tabs button.on{background:#2563eb;border-color:#2563eb;color:#fff}
+.sub{font-size:12px;opacity:.7;margin:6px 0}.rcBox{display:flex;gap:6px;margin:6px 0}.rcBox div{flex:1;border-radius:10px;padding:8px 4px;text-align:center;background:rgba(255,255,255,.06);font-size:12px}
+.rcBox b{display:block;font-size:20px}tr.miss td{background:rgba(208,32,46,.18)}td.st{font-size:11px;text-align:left}
 th,td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:center}
 td.OK{color:#3ddc84;font-weight:700}td.NG{color:#ff5a66;font-weight:700}
 textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:8px;font-family:monospace}
@@ -61,7 +65,7 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
 <button id="ovBtn"></button></div>
 
 <div id="testBar" style="display:none;background:#e08a00;color:#111;font-weight:800;text-align:center;padding:6px;font-size:14px">⚠ 테스트 모드 — 본 검사이력에 기록되지 않습니다</div>
-<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1216-S</span></h1><small id="status">대기</small></header>
+<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1217-H</span></h1><small id="status">대기</small></header>
 
 <div id="cam">
   <video id="vid" playsinline muted autoplay></video>
@@ -97,11 +101,29 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
     <input type="file" id="fp" accept="image/*" capture="environment">
   </div>
   <details>
-    <summary>검사 이력 (<span id="cnt">0</span>건)</summary>
+    <summary>검사 이력 / 출하대조</summary>
+    <div class="tabs"><button id="tb0" class="on">이 휴대폰 (<span id="cnt">0</span>)</button><button id="tb1">전체 검사이력</button><button id="tb2">출하대조</button></div>
+    <div id="pn0">
     <div style="overflow-x:auto"><table>
       <thead><tr><th>일시</th><th>글로비스 (수량)</th><th>평화산업 (수량)</th><th>판정</th></tr></thead>
       <tbody id="log"></tbody></table></div>
     <div class="row2" style="margin-top:8px"><button class="ghost" id="csv">CSV 저장</button><button class="ghost" id="clr">이력 삭제</button></div>
+    </div>
+    <div id="pn1" hidden>
+      <div class="sub" id="allMsg">시트의 최근 100건 (모든 검사자)</div>
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th>일시</th><th>검사자</th><th>품번 (글로비스/평화)</th><th>판정</th></tr></thead>
+        <tbody id="allLog"></tbody></table></div>
+      <button class="ghost" id="allRe" style="margin-top:8px;width:100%">새로고침</button>
+    </div>
+    <div id="pn2" hidden>
+      <div class="sub" id="rcMsg">출하실적을 붙여넣으면 시트에서 계산된 결과</div>
+      <div id="rcSum"></div>
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th>출하일</th><th>품번</th><th>카툰</th><th>검사</th><th>미검사</th><th>상태</th></tr></thead>
+        <tbody id="rcLog"></tbody></table></div>
+      <button class="ghost" id="rcRe" style="margin-top:8px;width:100%">새로고침</button>
+    </div>
   </details>
   <details>
     <summary>구글 시트 기록 설정 (<span id="syncTag">미연결</span>)</summary>
@@ -435,6 +457,28 @@ async function loadMaster(manual){const url=sheetUrl();if(!url)return;
     if(rows.length){master=rows;store.set("lc_master2",master);renderMaster();if(manual)$("mMsg").textContent=rows.length+"품목 불러옴"}
   }catch(e){if(manual)$("mMsg").textContent="불러오기 실패 — 시트 코드를 새 버전으로 배포했는지 확인 (지금 목록으로 계속 사용)"}}
 $("mLoad").onclick=()=>loadMaster(true);
+// 전체 검사이력 / 출하대조 (시트에서 읽기)
+const td=(tr,v,cls)=>{const c=document.createElement("td");c.textContent=v==null?"":v;if(cls)c.className=cls;tr.appendChild(c);return c};
+function tab(i){[0,1,2].forEach(k=>{$("tb"+k).className=k===i?"on":"";$("pn"+k).hidden=k!==i});if(i===1)loadAll();if(i===2)loadRecon()}
+[0,1,2].forEach(k=>$("tb"+k).onclick=()=>tab(k));
+const shortPn=x=>String(x||"").replace(/^23124-?/,"");
+async function loadAll(){$("allMsg").textContent="불러오는 중…";
+  try{const j=await (await fetch(sheetUrl()+"?action=log",{cache:"no-store"})).json();$("allLog").innerHTML="";
+    (j.rows||[]).forEach(r=>{const tr=document.createElement("tr");td(tr,String(r.t).slice(5,16));td(tr,r.w);
+      td(tr,shortPn(r.g)+(r.gq!==""?" ("+r.gq+")":"")+" / "+shortPn(r.p)+(r.pq!==""?" ("+r.pq+")":""));td(tr,r.r,r.r);$("allLog").appendChild(tr)});
+    $("allMsg").textContent="시트의 최근 "+(j.rows||[]).length+"건 (모든 검사자)"}
+  catch(e){$("allMsg").textContent="불러오기 실패 — 시트 코드를 새 버전으로 배포했는지 확인"}}
+async function loadRecon(){$("rcMsg").textContent="불러오는 중…";
+  try{const j=await (await fetch(sheetUrl()+"?action=recon",{cache:"no-store"})).json();const rows=j.rows||[];$("rcLog").innerHTML="";$("rcSum").innerHTML="";
+    if(!rows.length){$("rcMsg").textContent="아직 대조 결과가 없습니다 (출하실적 탭에 실적을 붙여넣으면 계산)";return}
+    const day=rows[0].d,t=rows.filter(r=>r.d===day),c=t.reduce((a,r)=>a+(+r.c||0),0),m=t.reduce((a,r)=>a+(+r.m||0),0);
+    const pct=c?Math.round((c-m)/c*100):0;
+    $("rcSum").innerHTML='<div class="rcBox"><div>출하 카툰<b>'+c+'</b></div><div>미검사<b style="color:'+(m?'#ff6b6b':'#4ade80')+'">'+m+'</b></div><div>검사율<b>'+pct+'%</b></div></div>';
+    rows.forEach(r=>{const tr=document.createElement("tr");if(+r.m>0)tr.className="miss";td(tr,r.d.slice(5));td(tr,shortPn(r.pn));td(tr,r.c);td(tr,(+r.ok||0)+(+r.as||0));td(tr,r.m);td(tr,r.st,"st");$("rcLog").appendChild(tr)});
+    $("rcMsg").textContent="최근 출하일 "+day+" 기준"+(j.at?" · 계산 "+j.at:"")}
+  catch(e){$("rcMsg").textContent="불러오기 실패 — 시트 코드를 새 버전으로 배포했는지 확인"}}
+$("allRe").onclick=loadAll;$("rcRe").onclick=loadRecon;
+
 renderMaster();loadMaster(false);
 $("csv").onclick=()=>{const rows=[["일시","글로비스 품번","글로비스 수량","평화산업 품번","평화산업 수량","판정","비고"],...logs.map(l=>[l.t,l.g,l.gq??"",l.p,l.pq??"",l.r,[l.why,l.note].filter(Boolean).join(" / ")])];
   const b=new Blob(["﻿"+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\n")],{type:"text/csv"});
