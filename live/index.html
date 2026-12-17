@@ -148,7 +148,7 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
 const DEF_MASTER=[["HMI","23124-2A004","23124-2A004",576],["KaSK","23124-2U000","23124-2U000",210],["KaSK","23124-2M710","23124-2M710",432],
   ["KaSK","23124-2MTA0","23124-2MTA0",432],["KaSK","23124-2MTA1","23124-2MTA1",432],["HMMA","23124-2S020","23124-2S020",336],
   ["HMMA","23124-2S120","23124-2S120",240],["HMMA","23124-2M710","23124-2M710",336],["HMMA","23124-2MTA1","23124-2MTA1",336],
-  ["HMMA","23124-2MSC0","23124-2MSC0",336]].map(([n,g,p,std])=>({n,g,p,std}));
+  ["HMMA","23124-2MSC0","23124-2MSC0",336],["BHMC","23124-2M000","23124-2M000",480]].map(([n,g,p,std])=>({n,g,p,std}));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},
              set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 let master=store.get("lc_master2",DEF_MASTER);
