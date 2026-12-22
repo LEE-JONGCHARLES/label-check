@@ -79,7 +79,7 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
 <button id="ovBtn"></button></div>
 
 <div id="testBar" style="display:none;background:#e08a00;color:#111;font-weight:800;text-align:center;padding:6px;font-size:14px">⚠ 테스트 모드 — 본 검사이력에 기록되지 않습니다</div>
-<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1222-P</span></h1><small id="status">대기</small></header>
+<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1222-Q</span></h1><small id="status">대기</small></header>
 
 <div id="cam">
   <video id="vid" playsinline muted autoplay></video>
@@ -530,7 +530,7 @@ function renderPlan(){
   Object.keys(by).forEach(ord=>{const rs=by[ord],n=rs.reduce((a,r)=>a+(+r.need||0),0),l=rs.reduce((a,r)=>a+(+r.left||0),0);need+=n;left+=l;
     const rel=(p.released||{})[pnKey(ord)];
     const box=document.createElement("div");box.className="po"+(l===0?" done":"")+(rel?" rel":"");
-    const h=document.createElement("h4");h.innerHTML="<span></span><span></span>";h.children[0].textContent="오더 "+ord;h.children[1].textContent=rel?rel:(l===0?"✔ 검사 완료":"남은 "+l+"카툰");box.appendChild(h);
+    const h=document.createElement("h4");h.innerHTML="<span></span><span></span>";const dep=rs.map(r=>r.dep).filter(Boolean).sort()[0];h.children[0].textContent="오더 "+ord+(dep?"  · 출발 "+dep.slice(5,10).replace("-","/")+" "+dep.slice(11)+"시":"");h.children[1].textContent=rel?rel:(l===0?"✔ 검사 완료":"남은 "+l+"카툰");box.appendChild(h);
     rs.forEach(r=>{const ln=document.createElement("div");ln.className="ln"+(+r.left===0?" ok":"");
       const a=document.createElement("span");a.textContent=String(r.pn).replace(/^23124-?/,"");const bar=document.createElement("div");bar.className="pbar";const i=document.createElement("i");i.style.width=(r.need?Math.round((r.need-r.left)/r.need*100):0)+"%";bar.appendChild(i);
       const c=document.createElement("span");c.textContent=(r.need-r.left)+" / "+r.need;ln.append(a,bar,c);box.appendChild(ln)});
