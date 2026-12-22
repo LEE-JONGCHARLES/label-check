@@ -80,7 +80,7 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
 <button id="ovBtn"></button></div>
 
 <div id="testBar" style="display:none;background:#e08a00;color:#111;font-weight:800;text-align:center;padding:6px;font-size:14px">⚠ 테스트 모드 — 본 검사이력에 기록되지 않습니다</div>
-<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1222-D</span></h1><small id="status">대기</small></header>
+<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6" id="ver">v1222-U</span></h1><small id="status">대기</small></header>
 
 <div id="cam">
   <video id="vid" playsinline muted autoplay></video>
@@ -567,6 +567,14 @@ async function loadPlan(d){
   catch(e){$("planMsg").textContent="출하예정 불러오기 실패 (저장된 값 표시) — 인터넷/시트 배포 확인";renderPlan()}}
 $("planRe").onclick=()=>loadPlan(plan&&plan.d);$("planSel").onchange=e=>loadPlan(e.target.value);
 renderPlan();loadPlan();setInterval(()=>{if(!paused)loadPlan(plan&&plan.d)},60000);
+
+// 새 버전 자동 확인 (홈 화면 앱/사파리 캐시 대비): 서버의 버전이 다르면 위쪽 띠를 눌러 바로 업데이트
+async function checkVer(){try{const t=await (await fetch(location.pathname+"?t="+Date.now(),{cache:"no-store"})).text();
+  const m=t.match(/id="ver">(v\d{4}-[A-Z])</);const cur=$("ver").textContent;
+  if(m&&m[1]!==cur&&!$("upd")){const b=document.createElement("div");b.id="upd";b.textContent="새 버전 "+m[1]+" 있음 · 눌러서 업데이트";
+    b.style.cssText="position:fixed;left:0;right:0;top:0;z-index:99;background:#2563eb;color:#fff;text-align:center;padding:12px;font-weight:800;font-size:15px";
+    b.onclick=()=>location.replace(location.pathname+"?v="+m[1]);document.body.appendChild(b)}}catch(e){}}
+checkVer();setInterval(checkVer,600000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkVer()});
 $("allRe").onclick=loadAll;$("rcRe").onclick=loadRecon;
 
 renderMaster();loadMaster(false);
