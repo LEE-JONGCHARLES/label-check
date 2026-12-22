@@ -14,6 +14,7 @@
 <script src="lib/tesseract.min.js"></script>
 <script src="lib/zbar.js"></script>
 <script src="lib/jsQR.js"></script>
+<script src="lib/zxing-reader.js"></script>
 <style>
 :root{--bg:#0f1720;--card:#1a2430;--ink:#eef2f6;--sub:#9fb0c2;--line:#2c3a49;--blue:#2f7be0;--ok:#12893f;--ng:#d0202e;--warn:#e0a000}
 *{box-sizing:border-box}
@@ -79,7 +80,7 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
 <button id="ovBtn"></button></div>
 
 <div id="testBar" style="display:none;background:#e08a00;color:#111;font-weight:800;text-align:center;padding:6px;font-size:14px">⚠ 테스트 모드 — 본 검사이력에 기록되지 않습니다</div>
-<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1222-R</span></h1><small id="status">대기</small></header>
+<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1222-D</span></h1><small id="status">대기</small></header>
 
 <div id="cam">
   <video id="vid" playsinline muted autoplay></video>
@@ -327,20 +328,31 @@ function grab(){ // 화면의 흰 박스 영역만 잘라냄
   return m.en?enhance(o):gray(o)}   // 일반 흑백 2번, 대비 강조 1번 번갈아
 // ---------- 글로비스 QR 판독 (품번·수량이 QR 안에 들어 있음: …231242M710     000336…) ----------
 let qrBy="";
-let bd=null;try{if("BarcodeDetector" in window)bd=new BarcodeDetector({formats:["qr_code"]})}catch(e){bd=null}
+let bd=null;try{if("BarcodeDetector" in window)bd=new BarcodeDetector({formats:["qr_code","data_matrix"]})}catch(e){try{bd=new BarcodeDetector({formats:["qr_code"]})}catch(e2){bd=null}}
+// 국내(HMC/KMC) 글로비스 식별표는 QR이 아니라 데이터매트릭스(네모 점 코드) → zxing으로 판독
+let zx=false;try{if(window.ZXingWASM){ZXingWASM.prepareZXingModule({overrides:{locateFile:(p,pre)=>p.endsWith(".wasm")?new URL("lib/"+p,location.href).href:pre+p},fireImmediately:true}).then(()=>zx=true).catch(()=>{})}}catch(e){}
+const isG=t=>/^C[0-9A-Z]{10}/.test(String(t).toUpperCase())&&/\d{6}[0-9A-Z]{11}/.test(t);   // 글로비스 식별표 코드 형식
 async function readQRs(src){
-  if(bd){try{const r=await bd.detect(src);if(r.length){qrBy="내장";return r.map(x=>x.rawValue)}}catch(e){}}   // 갤럭시 크롬 내장 (빠름)
+  let got0=[];
+  if(bd){try{const r=await bd.detect(src);if(r.length){got0=r.map(x=>x.rawValue);qrBy="내장";if(got0.some(isG))return got0}}catch(e){}}   // 갤럭시 크롬 내장 (빠름)
   const w=src.videoWidth||src.width,h=src.videoHeight||src.height;if(!w)return[];
   const sc=Math.min(1,1600/Math.max(w,h)),c=document.createElement("canvas");c.width=w*sc|0;c.height=h*sc|0;
   const x=c.getContext("2d",{willReadFrequently:true});x.drawImage(src,0,0,c.width,c.height);
   const img=x.getImageData(0,0,c.width,c.height);
   if(window.zbarWasm){try{const r=await zbarWasm.scanImageData(img);   // zbar: QR 2개가 붙어 있어도 잘 읽음
-    const out=r.filter(y=>y.typeName==="ZBAR_QRCODE").map(y=>y.decode());if(out.length){qrBy="zbar";return out}}catch(e){}}
-  if(typeof jsQR==="function"){const q=jsQR(img.data,c.width,c.height,{inversionAttempts:"dontInvert"});if(q){qrBy="jsQR";return[q.data]}}
-  return[];
+    const out=r.filter(y=>y.typeName==="ZBAR_QRCODE").map(y=>y.decode());if(out.length){got0=got0.concat(out);qrBy="zbar";if(out.some(isG))return got0}}catch(e){}}
+  if(zx){try{const r=await ZXingWASM.readBarcodes(img,{formats:["DataMatrix","QRCode"],tryHarder:true,maxNumberOfSymbols:4});   // 데이터매트릭스
+    const out=r.filter(y=>y.isValid).map(y=>y.text);if(out.length){got0=got0.concat(out);if(out.some(isG)){qrBy="zxing";return got0}}}catch(e){}}
+  if(!got0.length&&typeof jsQR==="function"){const q=jsQR(img.data,c.width,c.height,{inversionAttempts:"dontInvert"});if(q){qrBy="jsQR";return[q.data]}}
+  return got0;
 }
 function parseGQR(list){
+  list=[...list].sort((a,b)=>isG(b)-isG(a));                             // 글로비스 형식(C+오더…) 먼저
   for(const s0 of list){const s=String(s0).toUpperCase();
+    if(!isG(s0)){                                                          // 국내 식별표 하단 LOT QR: …품번    00000576 261222 0003
+      for(const g of cands(1)){const k=g.replace(/-/g,""),i=s.indexOf(k);if(i<0)continue;
+        const m=s.slice(i+k.length).match(/^\s+(\d{8})\d{10}\s*$/);if(m&&list.some(isG)===false)return{pn:g,q:parseInt(m[1],10),ord:"",ser:""}}
+      continue}
     for(const g of cands(1)){const k=g.replace(/-/g,""),i=s.indexOf(k);if(i<0)continue;
       const m=s.slice(i+k.length).match(/^\s*(\d{6})([0-9A-Z]{11})?/);   // 수량 6자리 + 시리얼 11자리
       const ord=s.slice(0,i).replace(/[^0-9A-Z]/g,"").slice(-10);           // 앞의 오더넘버 (C 다음 10자리)
