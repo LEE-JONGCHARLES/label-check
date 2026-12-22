@@ -43,7 +43,12 @@ summary{font-weight:700;cursor:pointer}
 table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
 .tabs{display:flex;gap:6px;margin:8px 0 4px}.tabs button{flex:1;padding:9px 4px;border-radius:10px;border:1px solid var(--line);background:transparent;color:inherit;font-size:13px;font-weight:700}
 .tabs button.on{background:#2563eb;border-color:#2563eb;color:#fff}
-.sub{font-size:12px;opacity:.7;margin:6px 0}.rcBox{display:flex;gap:6px;margin:6px 0}.rcBox div{flex:1;border-radius:10px;padding:8px 4px;text-align:center;background:rgba(255,255,255,.06);font-size:12px}
+.sub{font-size:12px;opacity:.7;margin:6px 0}
+.po{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:8px}.po.done{border-color:var(--ok)}.po.rel{opacity:.6}
+.po h4{margin:0 0 4px;font-size:14px;display:flex;justify-content:space-between}.po .ln{display:flex;align-items:center;gap:8px;font-size:13px;margin:4px 0}
+.po .ln span:first-child{width:64px;font-weight:700}.pbar{flex:1;height:10px;background:#0f1720;border-radius:6px;overflow:hidden;padding:0;margin:0;max-width:none;display:block}.pbar i{display:block;height:100%;background:var(--warn)}
+.po .ln.ok .pbar i{background:var(--ok)}.po button{margin-top:6px;width:100%;padding:10px;font-size:15px}.po button.go{background:var(--ok);color:#fff;border:0}
+.po button.rep{background:transparent;color:#ff9aa2;border:1px solid #ff9aa2}.rcBox{display:flex;gap:6px;margin:6px 0}.rcBox div{flex:1;border-radius:10px;padding:8px 4px;text-align:center;background:rgba(255,255,255,.06);font-size:12px}
 .rcBox b{display:block;font-size:20px}tr.miss td{background:rgba(208,32,46,.18)}td.st{font-size:11px;text-align:left}
 th,td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:center}
 td.OK{color:#3ddc84;font-weight:700}td.NG{color:#ff5a66;font-weight:700}td.잔량{color:#f2b01e;font-weight:700}
@@ -74,7 +79,7 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
 <button id="ovBtn"></button></div>
 
 <div id="testBar" style="display:none;background:#e08a00;color:#111;font-weight:800;text-align:center;padding:6px;font-size:14px">⚠ 테스트 모드 — 본 검사이력에 기록되지 않습니다</div>
-<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1217-I</span></h1><small id="status">대기</small></header>
+<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1222-P</span></h1><small id="status">대기</small></header>
 
 <div id="cam">
   <video id="vid" playsinline muted autoplay></video>
@@ -109,6 +114,15 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
     <label class="ghost btn" for="fp">📷 사진으로 판독</label>
     <input type="file" id="fp" accept="image/*" capture="environment">
   </div>
+  <details id="planBox" open>
+    <summary>출하 준비 · 입고 <span id="planDay">-</span> <span id="planSum" style="font-weight:800"></span></summary>
+    <div class="row2" style="margin-top:8px;align-items:center">
+      <select id="planSel" style="flex:1;font-size:15px;padding:9px;border-radius:8px;border:1px solid var(--line);background:#0f1720;color:var(--ink)"></select>
+      <button class="ghost" id="planRe">새로고침</button>
+    </div>
+    <div class="sub" id="planMsg">출하예정(VAN 납입지시)을 불러오는 중…</div>
+    <div id="planList"></div>
+  </details>
   <details>
     <summary>검사 이력 / 출하대조</summary>
     <div class="tabs"><button id="tb0" class="on">이 휴대폰 (<span id="cnt">0</span>)</button><button id="tb1">전체 검사이력</button><button id="tb2">출하대조</button></div>
@@ -382,13 +396,14 @@ function judge(){
   const pnOk=rows.length>0,qKnown=a.q!=null&&b.q!=null,qOk=qKnown&&a.q===b.q;
   const stds=[...new Set(rows.map(r=>r.std).filter(v=>v!=null))];
   const stdOk=!stds.length||stds.includes(a.q);                    // 적입수량 기준
-  const ok=pnOk&&qOk&&stdOk;
-  const rem=pnOk&&qOk&&!stdOk;                                       // 두 라벨 품번·수량 일치, 적입수량만 다름 → 잔량 카툰
+  const pc=planCheck(a,b);                                           // 출하예정(VAN 납입지시)과 대조
+  const ok=pnOk&&qOk&&stdOk&&!pc.block;
+  const rem=pnOk&&qOk&&!stdOk&&!pc.block;                                       // 두 라벨 품번·수량 일치, 적입수량만 다름 → 잔량 카툰
   const hit=rows.filter(r=>r.std===a.q);const nation=[...new Set((hit.length?hit:rows).map(r=>r.n))].join("/");
   const stdShow=hit.length?String(hit[0].std):stds.join("/");
-  const why=ok?"":rem?"잔량 (기준 "+stds.join("/")+")":(!pnOk?"품번 불일치":(!qKnown?"수량 판독 불가":(!qOk?"수량 불일치":"적입수량 상이 (기준 "+stds.join("/")+")")));
+  const why=ok?"":pc.block&&pnOk&&qOk?pc.block:rem?"잔량 (기준 "+stds.join("/")+")":(!pnOk?"품번 불일치":(!qKnown?"수량 판독 불가":(!qOk?"수량 불일치":"적입수량 상이 (기준 "+stds.join("/")+")")));
   const O=$("ov");O.className=ok?"ok":rem?"rem":"ng";$("ovMark").textContent=ok?"OK":rem?"잔량":"NG";
-  $("ovMsg").textContent=ok?"품번·수량 일치 · 출하 가능":rem?"잔량 카툰 · PO 수량 확인 후 출하":why+" · "+(!pnOk||(qKnown&&!qOk)?"출하 금지":"수량 재확인");
+  $("ovMsg").textContent=ok?"품번·수량 일치 · 출하 가능":rem?"잔량 카툰 · PO 수량 확인 후 출하":why+" · "+(pc.block||!pnOk||(qKnown&&!qOk)?"출하 금지":"수량 재확인");
   $("ovPns").innerHTML="";[["글로비스",a],["평화산업",b]].forEach(([k,v])=>{const d=document.createElement("div");d.textContent=k+"  "+v.pn+"  /  "+(v.q??"?")+" EA";$("ovPns").appendChild(d)});
   if(a.ord||a.ser){const d=document.createElement("div");d.style.fontSize="14px";d.style.opacity=".85";d.textContent="오더 "+(a.ord||"-")+" · S/N "+(a.ser||"-");$("ovPns").appendChild(d)}
   if(pnOk){const d=document.createElement("div");d.style.fontSize="15px";d.textContent=(nation||"-")+" · 기준 적입수량 "+(stdShow||"-");$("ovPns").appendChild(d)}
@@ -396,6 +411,9 @@ function judge(){
   beep(ok||rem);if(rem&&navigator.vibrate)navigator.vibrate([200,100,200]);if(!ok&&!rem&&navigator.vibrate)navigator.vibrate([400,150,400,150,400]);
   const dup=!!(a.ser&&logs.some(l=>l.ser===a.ser&&(l.r==="OK"||l.r==="잔량")));   // 이미 OK 처리된 카툰을 또 찍음
   const rec={t:nowStr(),n:nation,g:a.pn,p:b.pn,gq:a.q??"",pq:b.q??"",std:stdShow,r:ok?"OK":rem?"잔량":"NG",why,ord:a.ord||"",ser:a.ser||""};
+  if(pc.line){const d=document.createElement("div");d.style.cssText="font-size:16px;font-weight:800;margin-top:6px";d.textContent=pc.line;$("ovPns").appendChild(d)}
+  if(pc.warn){const d=document.createElement("div");d.style.cssText="font-size:14px;background:#f2b01e;color:#111;border-radius:8px;padding:4px 8px;margin-top:6px";d.textContent="⚠ "+pc.warn;$("ovPns").appendChild(d)}
+  if((ok||rem)&&pc.row&&!dup)pc.row.ok++,pc.row.left=Math.max(0,pc.row.left-1),renderPlan();
   if(!a.ord){const d=document.createElement("div");d.style.cssText="font-size:14px;background:#f2b01e;color:#111;border-radius:8px;padding:4px 8px;margin-top:6px";d.textContent="⚠ 글로비스 QR 미판독 → 출하 대조에서 빠짐. QR이 보이게 다시 검사해 주세요";$("ovPns").appendChild(d)}
   if(dup){const d=document.createElement("div");d.style.cssText="font-size:15px;background:#f2b01e;color:#111;border-radius:8px;padding:4px 8px;margin-top:6px";d.textContent="⚠ 이미 OK 처리된 카툰입니다 (S/N "+a.ser+")";$("ovPns").appendChild(d)}if(store.get("lc_test",false))rec.test=true;
   logs.unshift(rec);store.set("lc_log",logs.slice(0,2000));renderLog();
@@ -487,6 +505,56 @@ async function loadRecon(){$("rcMsg").textContent="불러오는 중…";
     rows.forEach(r=>{const tr=document.createElement("tr");if(+r.m>0)tr.className="miss";td(tr,r.d.slice(5));td(tr,shortPn(r.pn));td(tr,r.c);td(tr,(+r.ok||0)+(+r.as||0));td(tr,r.m);td(tr,r.st,"st");$("rcLog").appendChild(tr)});
     $("rcMsg").textContent="최근 출하일 "+day+" 기준"+(j.at?" · 계산 "+j.at:"")}
   catch(e){$("rcMsg").textContent="불러오기 실패 — 시트 코드를 새 버전으로 배포했는지 확인"}}
+
+// ---------- 출하 준비 (출하예정 = VAN 납입지시) ----------
+let plan=store.get("lc_plan",null);
+const pnKey=x=>String(x||"").toUpperCase().replace(/[^0-9A-Z]/g,"");
+function planCheck(a,b){
+  const r={};if(!plan||!plan.rows||!plan.rows.length)return r;
+  const rows=plan.rows.filter(x=>!(plan.released||{})[pnKey(x.ord)]);
+  if(a.ord){const o=plan.rows.filter(x=>pnKey(x.ord)===pnKey(a.ord));
+    if(!o.length){r.block="납입지시에 없는 오더 ("+a.ord+")";return r}
+    const h=o.find(x=>pnKey(x.pn)===pnKey(a.pn));
+    if(!h){r.block="오더 "+a.ord+"에 없는 품번 — 이종 의심";return r}
+    r.row=h;r.line="오더 "+a.ord+" · "+String(h.pn).replace(/^23124-?/,"")+"  "+Math.min(h.need,h.ok+1)+" / "+h.need+" 카툰";
+    if(h.left<=0)r.warn="이 오더/품번은 필요 카툰을 이미 다 검사했습니다 (초과 카툰인지 확인)";
+  }else{if(!rows.some(x=>pnKey(x.pn)===pnKey(a.pn)))r.block="납입지시에 없는 품번";else r.warn="QR 미판독 — 오더별 진행에 반영되지 않습니다"}
+  return r}
+function renderPlan(){
+  const L=$("planList");L.innerHTML="";const p=plan;
+  if(!p||!p.found){$("planMsg").textContent="시트 '출하예정' 탭에 VAN 납입지시를 붙여넣으면 오더별 진행이 보입니다";$("planDay").textContent="-";$("planSum").textContent="";return}
+  $("planDay").textContent=p.d||"-";
+  const sel=$("planSel");if(sel.options.length!==(p.dates||[]).length){sel.innerHTML="";(p.dates||[]).forEach(d=>{const o=document.createElement("option");o.value=d;o.textContent="입고일 "+d;sel.appendChild(o)})}sel.value=p.d;
+  const by={};(p.rows||[]).forEach(r=>(by[r.ord]=by[r.ord]||[]).push(r));
+  let need=0,left=0;
+  Object.keys(by).forEach(ord=>{const rs=by[ord],n=rs.reduce((a,r)=>a+(+r.need||0),0),l=rs.reduce((a,r)=>a+(+r.left||0),0);need+=n;left+=l;
+    const rel=(p.released||{})[pnKey(ord)];
+    const box=document.createElement("div");box.className="po"+(l===0?" done":"")+(rel?" rel":"");
+    const h=document.createElement("h4");h.innerHTML="<span></span><span></span>";h.children[0].textContent="오더 "+ord;h.children[1].textContent=rel?rel:(l===0?"✔ 검사 완료":"남은 "+l+"카툰");box.appendChild(h);
+    rs.forEach(r=>{const ln=document.createElement("div");ln.className="ln"+(+r.left===0?" ok":"");
+      const a=document.createElement("span");a.textContent=String(r.pn).replace(/^23124-?/,"");const bar=document.createElement("div");bar.className="pbar";const i=document.createElement("i");i.style.width=(r.need?Math.round((r.need-r.left)/r.need*100):0)+"%";bar.appendChild(i);
+      const c=document.createElement("span");c.textContent=(r.need-r.left)+" / "+r.need;ln.append(a,bar,c);box.appendChild(ln)});
+    if(!rel){const bt=document.createElement("button");
+      if(l===0){bt.className="go";bt.textContent="출하 승인 (상차 가능)";bt.onclick=()=>release(ord,"")}
+      else{bt.className="rep";bt.textContent="상차 금지 · 미검사 "+l+"카툰 (부득이 출하 시 보고)";bt.onclick=()=>openRep(ord,l)}
+      box.appendChild(bt)}
+    L.appendChild(box)});
+  $("planSum").textContent=need?(left?"· 남은 "+left+"카툰":"· ✔ 완료"):"";$("planSum").style.color=left?"#ffb020":"#4ade80";
+  $("planMsg").textContent=(p.rows||[]).length?"QR로 읽은 오더 기준 · 갱신 "+String(p.at||"").slice(11,16):"이 입고일의 납입지시가 없습니다"}
+function openRep(ord,l){const box=document.createElement("div");box.className="po";box.style.borderColor="#ff9aa2";
+  box.innerHTML='<div style="font-size:13px;margin-bottom:6px"></div>';box.firstChild.textContent="오더 "+ord+" · 미검사 "+l+"카툰을 검사 없이 출하하는 사유 (관리자에게 즉시 메일)";
+  const t=document.createElement("input");t.placeholder="예: 라벨 훼손 카툰 육안 확인";t.style.cssText="width:100%;font-size:15px;padding:9px;border-radius:8px;border:1px solid var(--line);background:#0f1720;color:var(--ink)";
+  const b=document.createElement("button");b.className="rep";b.textContent="사유 보고 후 출하";b.onclick=()=>{if(!t.value.trim()){t.focus();return}release(ord,t.value.trim())};
+  box.append(t,b);$("planList").prepend(box);t.focus()}
+async function release(ord,note){
+  try{await fetch(sheetUrl(),{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({k:SHEET_KEY,type:"release",ord,d:plan.d,note,who:store.get("lc_who","")||"(미입력)"})});
+    $("planMsg").textContent=(note?"미완료 출하 보고 전송 · 관리자 메일 발송":"출하 승인 기록 완료")+" — 오더 "+ord;setTimeout(()=>loadPlan(plan.d),1500)}
+  catch(e){$("planMsg").textContent="전송 실패 — 인터넷 연결 확인 후 다시 눌러 주세요"}}
+async function loadPlan(d){
+  try{const u=sheetUrl()+"?action=plan"+(d?"&d="+encodeURIComponent(d):"");const j=await (await fetch(u,{cache:"no-store"})).json();plan=j;store.set("lc_plan",j);renderPlan()}
+  catch(e){$("planMsg").textContent="출하예정 불러오기 실패 (저장된 값 표시) — 인터넷/시트 배포 확인";renderPlan()}}
+$("planRe").onclick=()=>loadPlan(plan&&plan.d);$("planSel").onchange=e=>loadPlan(e.target.value);
+renderPlan();loadPlan();setInterval(()=>{if(!paused)loadPlan(plan&&plan.d)},60000);
 $("allRe").onclick=loadAll;$("rcRe").onclick=loadRecon;
 
 renderMaster();loadMaster(false);
