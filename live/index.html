@@ -79,7 +79,7 @@ textarea{width:100%;min-height:80px;font-size:15px;background:#0f1720;color:var(
 <button id="ovBtn"></button></div>
 
 <div id="testBar" style="display:none;background:#e08a00;color:#111;font-weight:800;text-align:center;padding:6px;font-size:14px">⚠ 테스트 모드 — 본 검사이력에 기록되지 않습니다</div>
-<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1222-Q</span></h1><small id="status">대기</small></header>
+<header><h1>식별표 품번 대조 검사 <span style="font-size:11px;font-weight:400;opacity:.6">v1222-R</span></h1><small id="status">대기</small></header>
 
 <div id="cam">
   <video id="vid" playsinline muted autoplay></video>
@@ -522,9 +522,9 @@ function planCheck(a,b){
   return r}
 function renderPlan(){
   const L=$("planList");L.innerHTML="";const p=plan;
-  if(!p||!p.found){$("planMsg").textContent="시트 '출하예정' 탭에 VAN 납입지시를 붙여넣으면 오더별 진행이 보입니다";$("planDay").textContent="-";$("planSum").textContent="";return}
+  if(!p||!p.found){$("planSel").style.display="none";$("planMsg").textContent="시트 '출하예정' 탭에 VAN 납입지시를 붙여넣으면 오더별 진행이 보입니다";$("planDay").textContent="-";$("planSum").textContent="";return}
   $("planDay").textContent=p.d||"-";
-  const sel=$("planSel");if(sel.options.length!==(p.dates||[]).length){sel.innerHTML="";(p.dates||[]).forEach(d=>{const o=document.createElement("option");o.value=d;o.textContent="입고일 "+d;sel.appendChild(o)})}sel.value=p.d;
+  const sel=$("planSel");if(sel.options.length!==(p.dates||[]).length){sel.innerHTML="";(p.dates||[]).forEach(d=>{const o=document.createElement("option");o.value=d;o.textContent="입고일 "+d;sel.appendChild(o)})}sel.value=p.d;sel.style.display=(p.dates||[]).length?"":"none";
   const by={};(p.rows||[]).forEach(r=>(by[r.ord]=by[r.ord]||[]).push(r));
   let need=0,left=0;
   Object.keys(by).forEach(ord=>{const rs=by[ord],n=rs.reduce((a,r)=>a+(+r.need||0),0),l=rs.reduce((a,r)=>a+(+r.left||0),0);need+=n;left+=l;
@@ -540,7 +540,7 @@ function renderPlan(){
       box.appendChild(bt)}
     L.appendChild(box)});
   $("planSum").textContent=need?(left?"· 남은 "+left+"카툰":"· ✔ 완료"):"";$("planSum").style.color=left?"#ffb020":"#4ade80";
-  $("planMsg").textContent=(p.rows||[]).length?"QR로 읽은 오더 기준 · 갱신 "+String(p.at||"").slice(11,16):"이 입고일의 납입지시가 없습니다"}
+  $("planMsg").textContent=(p.rows||[]).length?"QR로 읽은 오더 기준 · 갱신 "+String(p.at||"").slice(11,16):((p.dates||[]).length?"이 입고일의 납입지시가 없습니다":"출하예정 탭에서 읽은 납입지시가 없습니다 — 제목줄 포함 붙여넣기 / 시트 새 버전 배포 확인")}
 function openRep(ord,l){const box=document.createElement("div");box.className="po";box.style.borderColor="#ff9aa2";
   box.innerHTML='<div style="font-size:13px;margin-bottom:6px"></div>';box.firstChild.textContent="오더 "+ord+" · 미검사 "+l+"카툰을 검사 없이 출하하는 사유 (관리자에게 즉시 메일)";
   const t=document.createElement("input");t.placeholder="예: 라벨 훼손 카툰 육안 확인";t.style.cssText="width:100%;font-size:15px;padding:9px;border-radius:8px;border:1px solid var(--line);background:#0f1720;color:var(--ink)";
